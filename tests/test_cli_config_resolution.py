@@ -105,6 +105,31 @@ def _probe_config(project_id: str = "ol-config-resolution-probe") -> dict[str, A
     }
 
 
+@pytest.fixture(autouse=True)
+def _isolate_config_env(tmp_path, monkeypatch):
+    """Pin every config-locating env input to the per-test tmp dir (OL#235).
+
+    Without this, a developer/CI machine's ``OL_CONFIG_PATH`` leaks into the
+    "fall through to the repo default" assertion and the test reads whatever
+    the host points at instead of the shipped ``config/default.yaml``.
+
+    Two paths need closing, not one:
+
+    * ``OL_CONFIG_PATH`` itself (level 3) — shell-exported or set by
+      ``tests/conftest.py`` via ``setdefault``.
+    * ``.env`` re-injection — ``translate_md`` calls ``_load_env_for_cli()``,
+      which walks up from the cwd and then checks ``~/.config/ol/.env``; an
+      ancestor ``.env`` can ``setdefault`` ``OL_CONFIG_PATH`` straight back
+      after the delenv. ``OL_DOTENV`` is honoured first and short-circuits
+      that search, so point it at an empty file.
+    """
+    monkeypatch.delenv("OL_CONFIG_PATH", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    empty_dotenv = tmp_path / "isolated.env"
+    empty_dotenv.write_text("", encoding="utf-8")
+    monkeypatch.setenv("OL_DOTENV", str(empty_dotenv))
+
+
 @pytest.fixture
 def isolated_cwd(tmp_path, monkeypatch):
     """An empty cwd with OL_CONFIG_PATH unset and the cache redirected.
