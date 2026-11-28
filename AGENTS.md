@@ -196,4 +196,4 @@ through the normal fix cycle in this repo.
 ## Role routing (契约跟仓走 + 机检防漂移, suite#446 option B, 2026-11-28)
 
 角色契约（coder/maintainer/tester/user，57 行）= 本仓 `.agents/roles/`，与套件根母版字节一致——`scripts/doc_inventory.py` 的 `ROLES_SHA256` 钉住校验；改版 = 改套件根母版 + 三仓同传 + 同步 bump pin。
-进入本仓的 agent：读本仓 `.agents/roles/` 对应契约 + 套件根 `AGENTS.md` 的 §0 安全与优先级 + 角色路由表；期望映射层 = 套件根 `.agents/expectations/`，期望唯一事实源 = `scenarios/STANDARDS.md`（均 Owner 门禁）；standalone clone 按本仓 `docs/` 工作、边界按 §0 类推。
+进入本仓的 agent：读本仓 `.agents/roles/` 对应契约 + 套件根 `AGENTS.md` 的 §0 安全与优先级 + 角色路由表；期望映射层 = 本仓 `.agents/expectations/`（薄映射层：只做指针，锚点必须在本仓 `scenarios/STANDARDS.md` 里解析得到），期望唯一事实源 = 本仓 `scenarios/STANDARDS.md`（均 Owner 门禁；套件级期望见 e2e-test-suite）；standalone clone 按本仓 `docs/` 工作、边界按 §0 类推。
