@@ -17,41 +17,87 @@ fixture) so we test the actual user workflow:
     ol translate-md  <intermediate_dir>/<docx>.md   -o <out>/
     ol translate-xliff <intermediate_dir>/<docx>.xlf -o <out>/
 
-Run with:
-    cd /mnt/d/贯维/Omni_Suite/Omni_Localizer
-    OMNI_TEST_FAKE_LLM=1 pytest tests/test_cli_smoke.py -v --tb=short
+Run from the repository root:
+
+    OMNI_TEST_FAKE_LLM=1 python -m pytest tests/test_cli_smoke.py -v --tb=short
+
+The path-sensitive parts (repo root, interpreter) are derived at runtime, so
+this file runs unchanged from any clone location. Steps that only the
+four-repo suite layout can satisfy are explicit skips with a reason, never a
+silently green run:
+
+  * the real E2E DOCX fixture lives at the suite repo root, not here;
+  * the OPP pre-extract step needs the sibling OPP checkout;
+  * spawning `python -m ol_cli` needs OL installed in the interpreter that
+    runs pytest (`pip install -e .` / `uv sync`).
 """
 from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 
-VENV_PY = "/mnt/d/贯维/Omni_Suite/.venv_ol/bin/python"
-OL_DIR = Path("/mnt/d/贯维/Omni_Suite/Omni_Localizer")
-OPP_DIR = Path("/mnt/d/贯维/Omni_Suite/Omni_Pre_Processor")
-REPO_ROOT = Path("/mnt/d/贯维/Omni_Suite")
+# The interpreter running pytest; never a hardcoded venv path.
+PYTHON = sys.executable
 
-HAIER_DOCX = REPO_ROOT / "爱上海尔_第二章_全球创牌 - E2E测试专用.docx"
-MERIDIAN_DOCX = REPO_ROOT / "Meridian_Robotics_Product_Overview_E2E.docx"
+# Repo root, derived from this file (tests/test_cli_smoke.py -> <repo root>),
+# so the smoke tests work from any clone location.
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# Four-repo suite layout (<suite>/Omni_Localizer + <suite>/Omni_Pre_Processor +
+# venvs). A standalone clone has no siblings; tests that need OPP skip
+# explicitly instead of failing.
+SUITE_ROOT = REPO_ROOT.parent
+OPP_DIR = SUITE_ROOT / "Omni_Pre_Processor"
+
+# The real E2E fixture is not part of this repository: it is handed out at the
+# suite repo root. Absent here => the tests that need it skip explicitly (see
+# `opp_intermediates`) instead of silently passing.
+MERIDIAN_DOCX_NAME = "Meridian_Robotics_Product_Overview_E2E.docx"
+
+
+def _locate_real_fixture(name: str) -> Path | None:
+    """Return the fixture path if present in this repo or at the suite root."""
+    for base in (REPO_ROOT, SUITE_ROOT):
+        candidate = base / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+MERIDIAN_DOCX = _locate_real_fixture(MERIDIAN_DOCX_NAME)
+
+
+def _pythonpath_for(*repos: Path) -> str:
+    """PYTHONPATH that makes `python -m <pkg>` resolve from these checkouts."""
+    parts = [str(repo / "src") for repo in repos]
+    inherited = os.environ.get("PYTHONPATH")
+    if inherited:
+        parts.append(inherited)
+    return os.pathsep.join(parts)
+
+
+# Subprocess env: fake-LLM seam + unbuffered IO + `src` on PYTHONPATH so
+# `python -m ol_cli` resolves the package from this checkout.
 _BASE_ENV = {
     **os.environ,
     "OMNI_TEST_FAKE_LLM": "1",
     "PYTHONUNBUFFERED": "1",
     "PYTHONIOENCODING": "utf-8",
+    "PYTHONPATH": _pythonpath_for(REPO_ROOT),
 }
 
 
 def run_ol(*args: str, timeout: int = 240) -> subprocess.CompletedProcess:
-    """Invoke `python -m ol_cli ...` in OL_DIR with the venv interpreter."""
-    cmd = [VENV_PY, "-m", "ol_cli", *args]
+    """Invoke `python -m ol_cli ...` in REPO_ROOT with the pytest interpreter."""
+    cmd = [PYTHON, "-m", "ol_cli", *args]
     return subprocess.run(
         cmd,
-        cwd=str(OL_DIR),
+        cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
         timeout=timeout,
@@ -62,7 +108,7 @@ def run_ol(*args: str, timeout: int = 240) -> subprocess.CompletedProcess:
 def run_opp_extract(docx: Path, out_dir: Path, target_format: str = "both") -> None:
     """Run OPP CLI to produce MD/XLIFF intermediates for `docx` in `out_dir`."""
     cmd = [
-        VENV_PY, "-m", "opp.cli",
+        PYTHON, "-m", "opp.cli",
         str(docx),
         "--target-format", target_format,
         "--source-lang", "en", "--target-lang", "zh",
@@ -74,7 +120,7 @@ def run_opp_extract(docx: Path, out_dir: Path, target_format: str = "both") -> N
         capture_output=True,
         text=True,
         timeout=240,
-        env=_BASE_ENV,
+        env={**_BASE_ENV, "PYTHONPATH": _pythonpath_for(OPP_DIR)},
     )
     assert proc.returncode == 0, (
         f"OPP pre-extract failed: exit={proc.returncode}\n"
@@ -82,16 +128,92 @@ def run_opp_extract(docx: Path, out_dir: Path, target_format: str = "both") -> N
     )
 
 
+def _ol_install_skip_reason() -> str | None:
+    """Why the spawned CLI cannot start here, or None when it can.
+
+    `python -m ol_cli` reads its own package metadata at import time, so the
+    distribution must be installed in the interpreter running pytest. A
+    checkout that merely has `src/` on sys.path cannot spawn the CLI.
+    """
+    probe = subprocess.run(
+        [PYTHON, "-c",
+         "import importlib.metadata as m; m.version('omni-localizer')"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=_BASE_ENV,
+    )
+    if probe.returncode == 0:
+        return None
+    return (
+        "requires OL installed in the pytest interpreter: "
+        f"{PYTHON} has no 'omni-localizer' package metadata, so "
+        "`python -m ol_cli` cannot start (run `pip install -e .` or `uv sync`)"
+    )
+
+
+def _opp_skip_reason() -> str | None:
+    """Why the OPP pre-extract step cannot run here, or None when it can.
+
+    OPP is a sibling checkout in the four-repo suite layout; a standalone OL
+    clone has no `opp` package to spawn.
+    """
+    if not OPP_DIR.is_dir():
+        return (
+            "requires suite layout: OPP checkout not found at "
+            f"{OPP_DIR} (the pre-extract step runs `python -m opp.cli`)"
+        )
+    probe = subprocess.run(
+        [PYTHON, "-c", "import opp.cli"],
+        cwd=str(OPP_DIR),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**_BASE_ENV, "PYTHONPATH": _pythonpath_for(OPP_DIR)},
+    )
+    if probe.returncode == 0:
+        return None
+    last_line = (probe.stderr.strip().splitlines() or ["unknown error"])[-1]
+    return (
+        "requires OPP importable from the pytest interpreter: "
+        f"`python -m opp.cli` failed in {OPP_DIR} ({last_line})"
+    )
+
+
+def _missing_real_fixtures() -> list[str]:
+    return [] if MERIDIAN_DOCX is not None else [MERIDIAN_DOCX_NAME]
+
+
 @pytest.fixture(scope="module", autouse=True)
-def _check_real_fixtures():
-    for p in (HAIER_DOCX, MERIDIAN_DOCX):
-        if not p.exists():
-            pytest.skip(f"Real fixture missing: {p}")
+def _require_installed_ol_cli():
+    """Skip the module when the spawned CLI cannot start at all."""
+    reason = _ol_install_skip_reason()
+    if reason:
+        pytest.skip(reason)
 
 
 @pytest.fixture(scope="module")
 def opp_intermediates(tmp_path_factory) -> dict[str, Path]:
-    """Run OPP once on a real DOCX; reuse the MD/XLIFF for every test."""
+    """Run OPP once on a real DOCX; reuse the MD/XLIFF for every test.
+
+    Skips with an explicit reason when the suite-only prerequisites are
+    absent (the real fixture at the suite root, the sibling OPP checkout).
+    """
+    reasons: list[str] = []
+    missing = _missing_real_fixtures()
+    if missing:
+        reasons.append(
+            "requires suite layout: real E2E fixtures live in the suite repo "
+            f"root, not in this repo (missing: {missing})"
+        )
+    opp_reason = _opp_skip_reason()
+    if opp_reason:
+        reasons.append(opp_reason)
+    if reasons:
+        pytest.skip("; ".join(reasons))
+
+    assert MERIDIAN_DOCX is not None  # guaranteed by the skip above
     out = tmp_path_factory.mktemp("ol_opp_intermediates")
     run_opp_extract(MERIDIAN_DOCX, out, target_format="both")
     stem = MERIDIAN_DOCX.stem
