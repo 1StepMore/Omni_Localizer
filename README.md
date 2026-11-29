@@ -40,6 +40,25 @@ For the suite-level validation entry point (per-repo tier-1 scenario library)
 and full per-repo verification guidance, see `AGENTS.md` → "How to validate
 this module".
 
+## Platform support
+
+**Tested: Windows 11 and Linux (Ubuntu 24.04, x86_64).** Every release check runs
+the full lifecycle on both — install → CLI → a real artifact → the test suite.
+
+**macOS: not tested.** We have no macOS machine, so nothing here has been verified
+on it. It is likely close to Linux (POSIX userland, system tzdata, no `chcp`), but
+the differences below are unmeasured — treat any macOS run as **unverified** and
+please open an issue with `uname -a` + the command + the output:
+
+| area | macOS vs Linux |
+|:--|:--|
+| userland | BSD `sed -i ''`, `awk`, `date -r` differ from GNU |
+| `timeout` | not shipped; needs `brew install coreutils` (then `gtimeout`) |
+| filesystem | APFS default is **case-insensitive** (Linux is case-sensitive) |
+| process model | `multiprocessing` defaults to `spawn` (Linux uses `fork`) |
+| python | usually Homebrew's `/opt/homebrew/bin/python3`; `/usr/bin/python3` is a stub |
+| accelerators | Apple Silicon has no CUDA (torch uses MPS; some steps are CPU-only) |
+
 ## Quick Start
 
 ### 1. Install
