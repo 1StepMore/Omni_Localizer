@@ -28,8 +28,13 @@ Run the tests locally (from this repo). `OMNI_TEST_FAKE_LLM=1` mocks LLM
 calls so the suite runs without API keys:
 
 ```bash
+pip install -e ".[mcp,dev]"             # 测试依赖（不在核心安装里）
 OMNI_TEST_FAKE_LLM=1 pytest tests/ -q   # full in-repo suite
 ```
+
+> **为什么必须先补 extras**：核心安装只保证产品可跑。
+> 缺 `mcp` ⇒ 收集期 `ModuleNotFoundError: No module named 'mcp'`（8 个 error）；
+> 缺 `dev` ⇒ 缺 `pytest-asyncio`，159 个 async 用例会以 `async def functions are not natively supported` 报**一片红**（看起来像产品坏了，其实只是插件没装）。
 
 For the suite-level validation entry point (per-repo tier-1 scenario library)
 and full per-repo verification guidance, see `AGENTS.md` → "How to validate
