@@ -105,6 +105,22 @@ def _scenario_llm_vars(data: dict[str, Any]) -> set[str]:
     return (requires | requires_any) & _LLM_KEY_MARKERS
 
 
+def _scenario_requires_llm(data: dict[str, Any]) -> bool:
+    """True when the scenario delegates its LLM gate to the capability probe.
+
+    suite#473 replaced per-vendor ``requires_env_any`` groups with
+    ``requires_llm: true``: the suite now asks OL's own configuration whether
+    any provider resolves, so there is no vendor name left to drift from
+    ``config/default.yaml``. Such a scenario is compliant by construction.
+    """
+    return data.get("requires_llm") is True
+
+
+def _scenario_gates_on_llm(data: dict[str, Any]) -> bool:
+    """Both accepted shapes: explicit canonical vars OR ``requires_llm``."""
+    return _scenario_requires_llm(data) or bool(_scenario_llm_vars(data))
+
+
 def _scenario_env_drift(data: dict[str, Any], canonical: set[str]) -> list[str]:
     """Return drift messages for one LLM-keyed scenario (empty = clean).
 
@@ -183,6 +199,10 @@ class TestScenarioEnvParity:
         examined = 0
         for path in candidates:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if _scenario_requires_llm(data):
+                # Delegates to the capability probe: nothing to drift.
+                examined += 1
+                continue
             if not _scenario_llm_vars(data):
                 continue
             examined += 1
@@ -196,7 +216,7 @@ class TestScenarioEnvParity:
         expected = sum(
             1
             for path in candidates
-            if _scenario_llm_vars(yaml.safe_load(path.read_text(encoding="utf-8")))
+            if _scenario_gates_on_llm(yaml.safe_load(path.read_text(encoding="utf-8")))
         )
         assert expected > 0, (
             f"vacuous parity check: none of the {len(candidates)} file(s) in "
@@ -300,6 +320,9 @@ class TestSuiteSurfaceParity:
         examined = 0
         for path in ol_driven:
             data = yaml.safe_load(path.read_text(encoding="utf-8"))
+            if _scenario_requires_llm(data):
+                examined += 1
+                continue
             if not _scenario_llm_vars(data):
                 continue
             examined += 1
@@ -315,7 +338,7 @@ class TestSuiteSurfaceParity:
         expected = sum(
             1
             for path in ol_driven
-            if _scenario_llm_vars(yaml.safe_load(path.read_text(encoding="utf-8")))
+            if _scenario_gates_on_llm(yaml.safe_load(path.read_text(encoding="utf-8")))
         )
         assert expected > 0, (
             f"vacuous parity check: none of the {len(ol_driven)} OL-driven "
