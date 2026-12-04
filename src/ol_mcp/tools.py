@@ -698,6 +698,10 @@ async def _on_call_tool(
         content = await _call_tool(params.name, params.arguments or {})
         return CallToolResult(content=content, is_error=False)
     except Exception as exc:
+        # e2e suite hardening gate (tests/test_no_broad_except.py) requires a
+        # broad except to be visible: log it, then hand the caller the isError
+        # result (1.x's raise_exceptions=False logged it too).
+        _logger.exception("Unhandled error in tool %s", params.name)
         return CallToolResult(
             content=[TextContent(type="text", text=f"{type(exc).__name__}: {exc}")],
             is_error=True,
