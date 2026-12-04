@@ -21,7 +21,13 @@ from typing import Any, Awaitable, Callable
 _logger = logging.getLogger(__name__)
 
 from mcp.server import Server
-from mcp.types import Tool, TextContent
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    TextContent,
+    Tool,
+)
 from pydantic import BaseModel, Field
 
 from ol_mcp.auth import auth_failure_response, check_auth
@@ -117,7 +123,7 @@ _task_tracker = InMemoryTaskTracker()
 
 
 # ---------------------------------------------------------------------------
-# Server instance + tool registry
+# Tool registry
 # ---------------------------------------------------------------------------
 #
 # Phase 1.4: the SDK's ``mcp.server.fastmcp.FastMCP`` swallows the first
@@ -125,8 +131,12 @@ _task_tracker = InMemoryTaskTracker()
 # ``tests/mcp/test_minimal_stdio.py`` reference test confirmed the
 # lower-level ``mcp.server.Server`` + ``stdio_server()`` pattern works
 # correctly, so we use it instead. Tool implementations are unchanged;
-# the dispatch happens in ``list_tools()`` / ``call_tool()`` below.
-mcp = Server("ol-mcp")
+# the dispatch happens in ``_list_tools()`` / ``_call_tool()`` below.
+#
+# mcp 2.x removed the ``@server.list_tools()`` / ``@server.call_tool()``
+# decorators in favour of callbacks passed to ``Server(...)``. The plain
+# ``_list_tools()`` / ``_call_tool()`` functions are kept as the in-process
+# contract; the ``_on_*`` adapters below are the 2.x wire entry points.
 
 # (callable, pydantic input model, description) — one entry per tool.
 TOOL_REGISTRY: dict[str, tuple[Callable[..., Awaitable[str] | str], type[BaseModel], str]] = {}
@@ -570,19 +580,37 @@ def _tool_input_schema(input_model: type[BaseModel] | None) -> dict[str, Any]:
     }
 
 
-@mcp.list_tools()
+class _Tool(Tool):
+    """``mcp.types.Tool`` with the 1.x camelCase attribute name.
+
+    mcp 2.x renamed the model field to ``input_schema`` while keeping the
+    wire alias (``inputSchema``). In-process callers read
+    ``tool.inputSchema`` directly, so expose it as a read-only property.
+    The serialised wire shape is unchanged.
+    """
+
+    @property
+    def inputSchema(self) -> dict[str, Any]:  # noqa: N802 (MCP wire name)
+        return self.input_schema
+
+
 async def _list_tools() -> list[Tool]:
     """Return the list of registered OL MCP tools."""
     tools: list[Tool] = []
     for name, (_fn, input_model, description) in TOOL_REGISTRY.items():
         tools.append(
-            Tool(
+            _Tool(
                 name=name,
                 description=description,
                 inputSchema=_tool_input_schema(input_model),
             )
         )
     return tools
+
+
+async def _on_list_tools(_ctx: Any, _params: Any) -> ListToolsResult:
+    """mcp 2.x callback: wrap ``_list_tools`` in a ``ListToolsResult``."""
+    return ListToolsResult(tools=await _list_tools())
 
 
 async def _invoke_tool(fn: Callable[..., Any], arguments: dict[str, Any]) -> list[TextContent]:
@@ -616,7 +644,6 @@ async def _invoke_tool(fn: Callable[..., Any], arguments: dict[str, Any]) -> lis
     return [TextContent(type="text", text=str(result))]
 
 
-@mcp.call_tool()
 async def _call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
     """Dispatch an MCP tool call by name."""
     if name not in TOOL_REGISTRY:
@@ -657,6 +684,31 @@ async def _call_tool(name: str, arguments: dict[str, Any]) -> list[TextContent]:
             duration_ms=timer.seconds() * 1000.0,
         )
         return result_blocks
+
+
+async def _on_call_tool(
+    _ctx: Any, params: CallToolRequestParams,
+) -> CallToolResult:
+    """mcp 2.x callback: wrap ``_call_tool`` in a ``CallToolResult``.
+
+    Exceptions are converted to an ``isError=True`` result, matching the
+    1.x ``raise_exceptions=False`` behaviour that ``server.py`` relies on.
+    """
+    try:
+        content = await _call_tool(params.name, params.arguments or {})
+        return CallToolResult(content=content, is_error=False)
+    except Exception as exc:
+        return CallToolResult(
+            content=[TextContent(type="text", text=f"{type(exc).__name__}: {exc}")],
+            is_error=True,
+        )
+
+
+mcp = Server(
+    "ol-mcp",
+    on_list_tools=_on_list_tools,
+    on_call_tool=_on_call_tool,
+)
 
 
 def _ol_classify_status(payload: Any) -> str:
