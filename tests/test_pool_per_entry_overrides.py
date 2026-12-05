@@ -90,6 +90,76 @@ class TestPerEntryOverridesWiring:
             assert "max_tokens" not in entry["litellm_params"]
             assert "extra_body" not in entry["litellm_params"]
 
+    def test_extra_headers_absent_unless_declared(self):
+        model_list = _build(load_config(str(_DEFAULT_YAML))[0].llm_pool)
+
+        assert model_list, "canonical pool produced no deployments"
+        for entry in model_list:
+            lp = entry["litellm_params"]
+            assert "extra_headers" not in lp, (
+                f"{lp['model']}: unset extra_headers must not be emitted"
+            )
+
+    def test_extra_headers_reach_only_that_deployment(self):
+        pool = load_config(str(_DEFAULT_YAML))[0].llm_pool
+        first = pool.translation[0]
+        extra_headers = {"x-opencode-session": "s1", "User-Agent": "hermes-agent/1.0"}
+        first.extra_headers = extra_headers
+        target = f"{first.provider}/{first.model}"
+
+        model_list = _build(pool)
+        matched = [
+            e for e in model_list
+            if e["model_name"] == "translation"
+            and e["litellm_params"]["model"] == target
+        ]
+
+        assert len(matched) == 1
+        lp = matched[0]["litellm_params"]
+        assert lp["extra_headers"] == extra_headers, (
+            "declared headers must reach litellm_params verbatim"
+        )
+        assert "extra_headers" not in matched[0], (
+            "must not be duplicated at the deployment top level"
+        )
+
+        # Same-role siblings did not opt in: no extra_headers key.
+        same_role_siblings = [
+            e for e in model_list
+            if e["model_name"] == "translation"
+            and e["litellm_params"]["model"] != target
+        ]
+        assert same_role_siblings, "expected a fallback deployment in the role"
+        for entry in same_role_siblings:
+            assert "extra_headers" not in entry["litellm_params"]
+
+        # Other roles did not opt in either.
+        other_roles = [
+            e for e in model_list if e["model_name"] != "translation"
+        ]
+        for entry in other_roles:
+            assert "extra_headers" not in entry["litellm_params"]
+
+    def test_extra_headers_env_expansion(self, monkeypatch):
+        pool = load_config(str(_DEFAULT_YAML))[0].llm_pool
+        first = pool.translation[0]
+        first.extra_headers = {"X-Tenant": "${OL_TEST_TENANT}"}
+        target = f"{first.provider}/{first.model}"
+        monkeypatch.setenv("OL_TEST_TENANT", "acme")
+
+        model_list = _build(pool)
+        matched = [
+            e for e in model_list
+            if e["model_name"] == "translation"
+            and e["litellm_params"]["model"] == target
+        ]
+
+        assert len(matched) == 1
+        lp = matched[0]["litellm_params"]
+        assert lp["extra_headers"] == {"X-Tenant": "acme"}, (
+            "header values must resolve ${ENV_VAR} refs like api_key/base_url"
+        )
+
     def test_router_call_kwargs_defer_to_deployments_when_role_overrides(self):
         pool = load_config(str(_DEFAULT_YAML))[0].llm_pool
         bare = ModelPool.__new__(ModelPool)

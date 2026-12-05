@@ -107,6 +107,15 @@ class LLMModelConfig(BaseModel):
             "{'chat_template_kwargs': {'enable_thinking': False}}."
         ),
     )
+    extra_headers: dict[str, str] | None = Field(
+        None,
+        description=(
+            "Per-deployment HTTP headers, forwarded to litellm_params['extra_headers']. "
+            "Values support ${ENV_VAR} expansion like api_key/base_url. "
+            "Leave unset (the default) to send no extra headers, so configs that "
+            "do not declare it are unchanged."
+        ),
+    )
 
     @model_validator(mode='after')
     def validate_env_vars(self) -> 'LLMModelConfig':
