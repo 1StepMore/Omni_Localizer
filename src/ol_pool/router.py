@@ -1091,6 +1091,14 @@ class ModelPool:
                     )
                 if model.extra_body is not None:
                     litellm_params["extra_body"] = model.extra_body
+                # `extra_headers` is omitted when unset so existing configs
+                # keep producing byte-identical litellm_params. Header values
+                # resolve ${ENV_VAR} refs at the same point as api_key/base_url.
+                if model.extra_headers is not None:
+                    litellm_params["extra_headers"] = {
+                        key: _resolve_env_vars(value)
+                        for key, value in model.extra_headers.items()
+                    }
                 model_list.append(
                     {
                         "model_name": role,
@@ -1234,6 +1242,13 @@ class ModelPool:
         }
         if model.extra_body is not None:
             params["extra_body"] = model.extra_body
+        # Unset stays absent. ${ENV_VAR} refs in header values resolve
+        # alongside api_key/api_base below.
+        if model.extra_headers is not None:
+            params["extra_headers"] = {
+                key: _resolve_env_vars(value)
+                for key, value in model.extra_headers.items()
+            }
         if model.api_key:
             params["api_key"] = _resolve_env_vars(model.api_key)
         if model.base_url:
