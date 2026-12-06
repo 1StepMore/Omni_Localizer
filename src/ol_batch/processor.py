@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from ol_batch.config import BatchConfig, BatchResult
+from ol_config.defaults import DEFAULT_ENABLE_LQA
 from ol_cli import (
     _generate_frontmatter,
     _generate_skip_frontmatter,
@@ -49,7 +50,7 @@ class BatchProcessor:
         tm_service: Any = None,
         glossary: dict[str, dict[str, Any]] | None = None,
         detect_language: bool = True,
-        enable_lqa: bool = False,
+        enable_lqa: bool = DEFAULT_ENABLE_LQA,
         lqa_threshold: float = 7.0,
         lqa_max_retries: int = 2,
         quality_gates: QualityGateConfig | None = None,

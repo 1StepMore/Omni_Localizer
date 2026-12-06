@@ -65,6 +65,36 @@ def test_init_in_help():
     assert "init" in result.output
 
 
+def test_default_enable_lqa_matches_init_template(tmp_path):
+    """OL#253: the API default and the generated config must agree."""
+    from unittest.mock import MagicMock
+
+    from ol_batch.config import BatchConfig
+    from ol_batch.processor import BatchProcessor
+    from ol_config.defaults import DEFAULT_ENABLE_LQA
+
+    assert DEFAULT_ENABLE_LQA is False
+
+    cfg = tmp_path / "local.yaml"
+    result = runner.invoke(
+        app,
+        ["init", "--non-interactive", "--force", "--config", str(cfg)],
+        env=ENV,
+    )
+    assert result.exit_code == 0, (
+        f"exit={result.exit_code}, out={result.output!r}, exc={result.exception!r}"
+    )
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    assert data["enable_lqa"] == DEFAULT_ENABLE_LQA
+
+    processor = BatchProcessor(
+        config=BatchConfig(),
+        model_pool=MagicMock(),
+        limiter=MagicMock(),
+    )
+    assert processor._enable_lqa == DEFAULT_ENABLE_LQA
+
+
 def test_init_yaml_has_only_env_refs(tmp_path):
     """Scenario 4: generated YAML uses ${ENV_VAR} refs, never literal keys."""
     cfg = tmp_path / "local.yaml"
