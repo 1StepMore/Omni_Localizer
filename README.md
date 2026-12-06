@@ -411,16 +411,6 @@ resolved = disambiguate(text, glossary, model_pool=model_pool)
 # Returns dict[str, str]: term -> resolved_translation
 ```
 
-### QA Rules Subset
-
-Run a focused set of translate-toolkit pofilter checks:
-
-```python
-from ol_lqa.qa_rules import check_pair, QAWarning
-warnings = check_pair(source, target)
-# Selected rules: accelerators, brackets, printf, variables, xmltags
-```
-
 ### Graceful Degradation
 
 If TM service or glossary is unavailable, translation proceeds without context injection—no blocking errors.

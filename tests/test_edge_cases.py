@@ -1,32 +1,23 @@
-"""Edge case tests for batch translation, checkpoint/resume, and failure recovery.
+"""Edge case tests for batch translation and failure recovery.
 
-Verifies the BEHAVIOR (does batch work, does resume work, does skip work)
-not the IMPLEMENTATION of those subsystems.
+Verifies the BEHAVIOR (does batch work, does skip work) not the
+IMPLEMENTATION of those subsystems.
 
 Activation:
   OMNI_TEST_FAKE_LLM=1 is honored by the production CLI paths, but the
   tests here use direct unit-level fixtures (mocked ModelPool + the real
   parser/pipeline) so they work without any environment variable.
 
-T7-retry already locked the existing test_batch_processor.py,
-test_checkpoint.py, and test_batch_edge_cases.py green. This file adds a
-new surface:
+T7-retry already locked the existing test_batch_processor.py and
+test_batch_edge_cases.py green. This file adds a new surface:
 
   - TestBatchTranslationFiveFiles       (5+ files in one call)
-  - TestCheckpointResumeFromKill        (write → kill → restart → resume)
   - TestFailureRecoverySkipBadUnit      (bad XLIFF unit graceful skip)
 """
-import json
-import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-# Windows compatibility: the CheckpointManager uses fcntl which is missing.
-if sys.platform == 'win32':
-    import unittest.mock
-    sys.modules.setdefault('fcntl', unittest.mock.MagicMock())
 
 
 # ---------------------------------------------------------------------------
@@ -217,152 +208,7 @@ class TestBatchTranslationFiveFiles:
 
 
 # ---------------------------------------------------------------------------
-# 2. Checkpoint — write, kill, restart, resume from checkpoint
-# ---------------------------------------------------------------------------
-
-class TestCheckpointResumeFromKill:
-    """Verify write-checkpoint → kill → restart → resume picks up at the
-    last successfully-processed unit."""
-
-    def _build_20_unit_xliff(self) -> str:
-        units = "\n".join(
-            (
-                f'    <trans-unit id="u_{i:02d}">\n'
-                f'      <source>Source text for unit {i:02d}.</source>\n'
-                f'    </trans-unit>'
-            )
-            for i in range(20)
-        )
-        return (
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<xliff version="1.2" '
-            'xmlns="urn:oasis:names:tc:xliff:document:1.2">\n'
-            '  <file source-language="en" target-language="zh" original="x">\n'
-            '    <body>\n'
-            f'{units}\n'
-            '    </body>\n'
-            '  </file>\n'
-            '</xliff>\n'
-        )
-
-    def test_kill_at_50_percent_then_resume_picks_up_at_processed(self, tmp_path):
-        """20 units → process 10 → save checkpoint → kill (new manager)
-        → restart → resume(merge) reports 10 recovered units and 10 remaining.
-        """
-        from ol_checkpoint import CheckpointManager
-
-        # The "source" file is just used for hash verification. The real
-        # unit list lives inside the checkpoint payload.
-        source_path = tmp_path / "input.xlf"
-        source_path.write_text(self._build_20_unit_xliff(), encoding="utf-8")
-        checkpoint_path = tmp_path / "checkpoint.json"
-
-        all_units = [f"u_{i:02d}" for i in range(20)]
-
-        # ---- Pass 1: process first 10, save checkpoint ----
-        mgr1 = CheckpointManager(str(checkpoint_path), str(source_path))
-        source_hash = mgr1._compute_hash(source_path)
-        processed = all_units[:10]
-        mgr1.save({
-            "version": "1.0",
-            "file_hash": source_hash,
-            "processed_units": processed,
-            "total_units": 20,
-            "completed_units": 10,
-        })
-        assert checkpoint_path.exists()
-
-        # ---- Simulate kill: drop the first manager entirely ----
-        del mgr1
-
-        # ---- Pass 2: fresh process starts a new manager ----
-        mgr2 = CheckpointManager(str(checkpoint_path), str(source_path))
-        loaded = mgr2.load()
-
-        # Checkpoint survived the "kill"
-        assert loaded["completed_units"] == 10
-        assert loaded["total_units"] == 20
-        assert loaded["processed_units"] == processed
-
-        # Resume in merge mode: 10 already done, 10 to go
-        resume = mgr2.resume("merge")
-        assert resume.fresh_start is False
-        assert resume.mode == "merge"
-        assert resume.recovered_units == 10
-
-        remaining = sorted(set(all_units) - set(loaded["processed_units"]))
-        assert len(remaining) == 10
-        assert remaining[0] == "u_10"
-        assert remaining[-1] == "u_19"
-
-    def test_resume_preserves_processed_units_across_kill(self, tmp_path):
-        """The processed_units list is exactly preserved across save/load/kill."""
-        from ol_checkpoint import CheckpointManager
-
-        checkpoint_path = tmp_path / "checkpoint.json"
-        units = [f"u_{i:03d}" for i in range(50)]
-
-        mgr1 = CheckpointManager(str(checkpoint_path))
-        mgr1.save({
-            "version": "1.0",
-            "processed_units": units[:25],
-            "total_units": 50,
-            "completed_units": 25,
-        })
-
-        # Simulate kill
-        del mgr1
-
-        mgr2 = CheckpointManager(str(checkpoint_path))
-        loaded = mgr2.load()
-
-        assert loaded["processed_units"] == units[:25]
-        # Verify ordering is preserved (not just set membership)
-        assert loaded["processed_units"][0] == "u_000"
-        assert loaded["processed_units"][-1] == "u_024"
-
-    def test_force_mode_clears_checkpoint_for_fresh_start(self, tmp_path):
-        """A user choosing 'force' after a kill expects a fresh start, not resume."""
-        from ol_checkpoint import CheckpointManager
-
-        checkpoint_path = tmp_path / "checkpoint.json"
-        checkpoint_path.write_text(json.dumps({
-            "version": "1.0",
-            "processed_units": ["u1", "u2", "u3"],
-            "completed_units": 3,
-        }))
-
-        mgr = CheckpointManager(str(checkpoint_path))
-        result = mgr.resume("force")
-
-        assert result.fresh_start is True
-        assert result.mode == "force"
-        assert not checkpoint_path.exists(), "force must clear the checkpoint file"
-
-    def test_atomic_save_survives_concurrent_kill(self, tmp_path):
-        """A concurrent save while another reader has the file open should
-        not corrupt the checkpoint (atomic write contract)."""
-        from ol_checkpoint import CheckpointManager
-
-        checkpoint_path = tmp_path / "checkpoint.json"
-        mgr = CheckpointManager(str(checkpoint_path))
-
-        mgr.save({"version": "1.0", "processed_units": ["a", "b"]})
-        snapshot_a = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-
-        # Simulate a "second run" overwriting the checkpoint
-        mgr.save({"version": "1.0", "processed_units": ["a", "b", "c", "d"]})
-        snapshot_b = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-
-        # The file is always parseable JSON, never partially written
-        assert isinstance(snapshot_a, dict) and isinstance(snapshot_b, dict)
-        assert snapshot_b["processed_units"] == ["a", "b", "c", "d"]
-        # The old snapshot reflects what was on disk at that point
-        assert snapshot_a["processed_units"] == ["a", "b"]
-
-
-# ---------------------------------------------------------------------------
-# 3. Failure recovery — bad XLIFF unit must be skipped, not crash
+# 2. Failure recovery — bad XLIFF unit must be skipped, not crash
 # ---------------------------------------------------------------------------
 
 class TestFailureRecoverySkipBadUnit:

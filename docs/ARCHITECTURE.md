@@ -63,9 +63,8 @@ src/
 ├── ol_concurrency/            # Concurrency limiter
 │   └── scheduler.py           # ConcurrencyLimiter (md + xliff semaphores)
 │
-├── ol_lqa/                    # LQA judge + QA rules
-│   ├── judge.py               # JudgeService: LLM-based quality scoring
-│   └── qa_rules.py            # translate-toolkit pofilter subset
+├── ol_lqa/                    # LQA judge
+│   └── judge.py               # JudgeService: LLM-based quality scoring
 │
 ├── ol_retry/                  # RetryManager for the LQA loop
 ├── ol_restoration/            # A12.4 post-translate placeholder restoration
@@ -76,7 +75,6 @@ src/
 │   └── xliff_shield.py        # restore_tags
 ├── ol_core/                   # TranslationContext, TranslationUnit, ChannelType
 ├── ol_logging/                # python-json-logger setup
-├── ol_checkpoint/             # Translation checkpointing (NOT the CLI result cache)
 ├── ol_mcp/                    # MCP server
 │   ├── server.py              # stdio_server() entry (29 lines)
 │   ├── tools.py               # 21-tool registry (724 lines)
@@ -330,7 +328,7 @@ The dispatcher (`tools.py:_invoke_tool`) validates the arguments against the too
 
 ## 6. Cache and idempotency
 
-The CLI result cache lives in `src/cli/cache.py` (root `~/.omni_cache/ol`, overridable with `OMNI_CACHE_DIR`). It makes `translate-md` / `translate-xliff` idempotent for unchanged inputs. `ol_checkpoint` is a separate feature (translation checkpointing) and does **not** back this cache.
+The CLI result cache lives in `src/cli/cache.py` (root `~/.omni_cache/ol`, overridable with `OMNI_CACHE_DIR`). It makes `translate-md` / `translate-xliff` idempotent for unchanged inputs.
 
 - Cache key = `sha256(input_bytes + config_bytes + behavioral_flags + LLM_mode)` — deliberately **not** including the output path.
 - `--no-cache` skips the check and forces a fresh translation.
