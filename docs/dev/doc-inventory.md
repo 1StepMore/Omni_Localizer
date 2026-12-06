@@ -8,9 +8,9 @@
 | Document | Lines |
 |---|---:|
 | AGENTS.md | 199 |
-| README.md | 606 |
+| README.md | 596 |
 | docs/API.md | 466 |
-| docs/ARCHITECTURE.md | 395 |
+| docs/ARCHITECTURE.md | 393 |
 | docs/MCP-CONNECTION-TEMPLATE.md | 642 |
 | docs/TROUBLESHOOTING.md | 479 |
 | docs/TUTORIAL.md | 282 |
@@ -25,7 +25,7 @@
 | docs/dev/llm-pool.md | 70 |
 | docs/dev/pipeline.md | 143 |
 | docs/dev/production-matrix.md | 56 |
-| docs/dev/source-layout.md | 58 |
+| docs/dev/source-layout.md | 56 |
 | docs/dev/validation-evidence/README.md | 37 |
 | docs/glossary_format.md | 230 |
 | docs/real_llm_runbook.md | 191 |

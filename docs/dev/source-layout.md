@@ -42,13 +42,11 @@ src/
 │   └── disambiguator.py     # LLM-based polysemy resolution
 ├── ol_lqa/                  # Linguistic Quality Assurance
 │   ├── judge.py             # JudgeService (score 0-100)
-│   ├── qa_rules.py          # LQA rules
 │   └── quality_gates.py     # OL#56 + OL#158: 8 quality gate functions; terms audit is a separate tool
 ├── ol_restoration/          # Post-translate placeholder restoration
 ├── ol_concurrency/          # ConcurrencyLimiter (semaphores)
 ├── ol_retry/                # RetryManager
 ├── ol_logging/              # Structured JSON + console logger
-├── ol_checkpoint/           # Translation checkpointing (library-only; not wired into CLI/batch)
 ├── ol_post/                 # zh↔en punctuation normalization
 ├── ol_tm/                   # TMX translation memory service
 ├── ol_style/                # StyleGuide profiling + cache

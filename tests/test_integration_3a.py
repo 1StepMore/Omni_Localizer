@@ -1,18 +1,12 @@
-"""Integration tests for Phase 3a components: model pool, concurrency, checkpoint."""
+"""Integration tests for Phase 3a components: model pool, concurrency."""
 import asyncio
 import os
-import sys
 import tempfile
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from ol_pool.router import ModelPool
-
-# Mock fcntl for Windows compatibility in tests
-if sys.platform == 'win32':
-    import unittest.mock
-    sys.modules['fcntl'] = unittest.mock.MagicMock()
 
 
 class TestModelPoolIntegration:
@@ -104,79 +98,6 @@ class TestConcurrencyIntegration:
                     pass
 
 
-class TestCheckpointIntegration:
-    """Integration tests for CheckpointManager."""
-
-    @pytest.fixture
-    def temp_dir(self):
-        tmpdir = tempfile.mkdtemp()
-        yield tmpdir
-        import shutil
-        shutil.rmtree(tmpdir, ignore_errors=True)
-
-    @pytest.fixture
-    def checkpoint_manager(self, temp_dir):
-        checkpoint_path = os.path.join(temp_dir, "test_checkpoint.json")
-        source_path = os.path.join(temp_dir, "source.txt")
-        with open(source_path, 'w') as f:
-            f.write("test content for checkpoint")
-        return CheckpointManager(checkpoint_path, source_path)
-
-    def test_save_and_load_checkpoint(self, checkpoint_manager):
-        data = {
-            "version": "1.0",
-            "processed_units": ["unit1", "unit2", "unit3"],
-            "total_units": 10,
-            "completed_units": 3,
-        }
-        checkpoint_manager.save(data)
-        loaded = checkpoint_manager.load()
-        assert loaded["version"] == "1.0"
-        assert loaded["processed_units"] == ["unit1", "unit2", "unit3"]
-        assert loaded["total_units"] == 10
-        assert loaded["completed_units"] == 3
-
-    def test_checkpoint_atomic_write(self, checkpoint_manager):
-        data = {"version": "1.0", "processed_units": list(range(50))}
-        checkpoint_manager.save(data)
-        assert os.path.exists(checkpoint_manager._path)
-        loaded = checkpoint_manager.load()
-        assert len(loaded["processed_units"]) == 50
-
-    def test_resume_force_mode(self, checkpoint_manager):
-        data = {"processed_units": ["unit1", "unit2"]}
-        result = checkpoint_manager.resume("force", data)
-        assert result == data
-
-    def test_resume_merge_mode(self, checkpoint_manager):
-        existing_data = {
-            "version": "1.0",
-            "processed_units": ["unit1", "unit2"],
-        }
-        checkpoint_manager.save(existing_data)
-        new_data = {"processed_units": ["unit2", "unit3"]}
-        result = checkpoint_manager.resume("merge", new_data)
-        assert "unit1" in result["processed_units"]
-        assert "unit2" in result["processed_units"]
-        assert "unit3" in result["processed_units"]
-
-    def test_hash_verification_on_load(self, temp_dir):
-        checkpoint_path = os.path.join(temp_dir, "checkpoint.json")
-        source_path = os.path.join(temp_dir, "source.txt")
-        with open(source_path, 'w') as f:
-            f.write("original content")
-
-        manager = CheckpointManager(checkpoint_path, source_path)
-        data = {
-            "version": "1.0",
-            "file_hash": "wrong_hash_value",
-            "processed_units": [],
-        }
-        manager.save(data)
-        with pytest.raises(HashMismatchError):
-            manager.load()
-
-
 class TestPipelineIntegration:
     """End-to-end integration tests for the full pipeline."""
 
@@ -188,16 +109,13 @@ class TestPipelineIntegration:
 
         limiter = ConcurrencyLimiter(max_translation=5, max_scoring=3)
 
-        checkpoint_path = os.path.join(temp_dir, "pipeline_checkpoint.json")
         source_path = os.path.join(temp_dir, "pipeline_source.md")
         with open(source_path, 'w') as f:
             f.write("# Test Document\n\nContent here.")
-        checkpoint = CheckpointManager(checkpoint_path, source_path)
 
         return {
             "pool": pool,
             "limiter": limiter,
-            "checkpoint": checkpoint,
             "source_path": source_path,
         }
 
@@ -223,22 +141,6 @@ class TestPipelineIntegration:
                 "hello", "你好", "en", "zh",
             )
         assert result["score"] == 9.0
-
-    @pytest.mark.anyio
-    async def test_checkpoint_in_pipeline_flow(self, mock_components):
-        units_processed = ["unit_1", "unit_2", "unit_3", "unit_4", "unit_5"]
-
-        data = {
-            "version": "1.0",
-            "processed_units": units_processed,
-            "total_units": 10,
-            "completed_units": 5,
-        }
-        mock_components["checkpoint"].save(data)
-
-        loaded = mock_components["checkpoint"].load()
-        assert loaded["completed_units"] == 5
-        assert len(loaded["processed_units"]) == 5
 
     @pytest.mark.anyio
     async def test_pipeline_error_propagates(self, mock_components):
@@ -277,24 +179,6 @@ class TestErrorHandlingIntegration:
     def limiter(self):
         return ConcurrencyLimiter(max_translation=1, max_scoring=1)
 
-    @pytest.fixture
-    def temp_dir(self):
-        tmpdir = tempfile.mkdtemp()
-        yield tmpdir
-        import shutil
-        shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_checkpoint_load_nonexistent_raises(self, temp_dir):
-        manager = CheckpointManager("/nonexistent/path.json")
-        with pytest.raises(FileNotFoundError):
-            manager.load()
-
-    def test_checkpoint_resume_invalid_mode_raises(self, temp_dir):
-        checkpoint_path = os.path.join(temp_dir, "checkpoint.json")
-        manager = CheckpointManager(checkpoint_path)
-        with pytest.raises(ValueError):
-            manager.resume("invalid_mode")
-
     @pytest.mark.anyio
     async def test_timeout_error_contains_timing_info(self, limiter):
         async with limiter.translation():
@@ -305,23 +189,6 @@ class TestErrorHandlingIntegration:
 
 class TestComponentInitialization:
     """Integration tests for component initialization."""
-
-    @pytest.fixture
-    def temp_dir(self):
-        tmpdir = tempfile.mkdtemp()
-        yield tmpdir
-        import shutil
-        shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_checkpoint_manager_initializes_with_paths(self, temp_dir):
-        checkpoint_path = os.path.join(temp_dir, "checkpoint.json")
-        source_path = os.path.join(temp_dir, "source.txt")
-        with open(source_path, 'w') as f:
-            f.write("content")
-
-        manager = CheckpointManager(checkpoint_path, source_path)
-        assert manager._path.name == "checkpoint.json"
-        assert manager._source_path.name == "source.txt"
 
     def test_concurrency_limiter_default_values(self):
         limiter = ConcurrencyLimiter()
@@ -334,5 +201,4 @@ class TestComponentInitialization:
         assert limiter._scoring_sem._value == 15
 
 # Import at bottom to avoid fcntl import issues on Windows
-from ol_checkpoint import CheckpointManager, HashMismatchError
 from ol_concurrency.scheduler import ConcurrencyLimiter, QueueTimeoutError
