@@ -16,6 +16,7 @@ from typing import Optional
 import typer
 
 from cli._shared import ExitCode
+from ol_config.defaults import DEFAULT_ENABLE_LQA
 
 # Mirrors config/default.yaml (the source of truth): provider "openai",
 # timeout 120.0, all api_key/base_url as ${ENV_VAR} refs. Parity is locked by
@@ -110,7 +111,7 @@ def init(
         "target_lang": "zh",
         "glossary_path": None,
         "llm_pool": UNIFIED_POOL_PRESET,
-        "enable_lqa": True,
+        "enable_lqa": DEFAULT_ENABLE_LQA,
         "lqa_threshold": 7.0,
         "lqa_max_retries": 2,
         "max_xliff_concurrent": 5,
