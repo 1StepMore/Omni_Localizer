@@ -17,6 +17,7 @@ from ol_logging.core import get_logger
 from ol_md.pipeline import MDRepairPipeline
 from ol_md.shield import shield_markdown, unshield_markdown
 from ol_pool.router import ModelPool
+from ol_config.gates_markers import NOT_RUN_MARKER, not_run_warning
 from ol_config.schema import QualityGateConfig
 from ol_lqa.quality_gates import run_quality_gates
 from ol_terminology.glossary import get_relevant_terms
@@ -215,6 +216,10 @@ class BatchProcessor:
         # the JudgeService + RetryManager so low-quality first passes are
         # auto-retried. Falls back to the raw translation if LQA helpers
         # are unavailable (e.g. tests don't mock JudgeService).
+        # Issue #252: an LQA retry that raised is not a pass either. The raw
+        # translation stays usable, but the failure must leave a trace on the
+        # same warnings channel as the quality gates below.
+        lqa_warnings: list[str] = []
         if self._enable_lqa:
             try:
                 from ol_lqa.judge import JudgeService
@@ -248,9 +253,15 @@ class BatchProcessor:
                         f"LQA auto-retry for {input_path.name}: {retry_result.warning}"
                     )
             except Exception as lqa_err:
+                lqa_warnings.append(
+                    not_run_warning(
+                        f"lqa retry raised {type(lqa_err).__name__}: {lqa_err}"
+                    )
+                )
                 self._logger.warning(
                     f"LQA path failed for {input_path.name}, "
-                    f"using raw translation: {type(lqa_err).__name__}: {lqa_err}"
+                    f"using raw translation: {type(lqa_err).__name__}: {lqa_err} "
+                    f"(recorded as {NOT_RUN_MARKER} in the output warnings)"
                 )
 
         if shield_map:
@@ -260,10 +271,12 @@ class BatchProcessor:
 
         # Issue #56: run quality gates on the clean repaired text (before
         # frontmatter is added, so length ratios measure content, not metadata).
-        qg_warnings: list[str] = []
+        qg_warnings: list[str] = list(lqa_warnings)
         if self._quality_gates is not None:
-            qg_warnings = self._collect_quality_gate_warnings(
-                input_path, original_text, repaired,
+            qg_warnings.extend(
+                self._collect_quality_gate_warnings(
+                    input_path, original_text, repaired,
+                )
             )
 
         if (
@@ -314,6 +327,12 @@ class BatchProcessor:
         The caller is responsible for appending the returned warnings to the
         output file (as ``<!-- OL_WARN:… -->`` comments for ``.md`` files).
         Warnings are always logged at INFO level regardless of file type.
+
+        A gate pass that *raised* never executed, so it must not look like a
+        clean pass (issue #252): the returned list then carries a single
+        ``OL_GATES_NOT_RUN: quality gates raised <ExcType>: <msg>`` marker and
+        the exception is logged at WARNING level. All gates disabled is a
+        deliberate opt-out, not a failure, and still returns ``[]``.
         """
         qg = self._quality_gates
         any_enabled = (
@@ -346,10 +365,14 @@ class BatchProcessor:
                 src_lang=self.src_lang,
             )
         except Exception as exc:
-            self._logger.warning(
-                "Quality gates failed for %s: %s", input_path.name, exc,
+            marker = not_run_warning(
+                f"quality gates raised {type(exc).__name__}: {exc}"
             )
-            return []
+            self._logger.warning(
+                "Quality gates failed for %s: %s (recorded as %s)",
+                input_path.name, exc, marker,
+            )
+            return [marker]
 
         for w in warnings:
             self._logger.info(

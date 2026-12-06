@@ -38,14 +38,14 @@ from typing import Any
 
 _logger = logging.getLogger(__name__)
 
+from ol_config.gates_markers import NOT_RUN_MARKER as NOT_RUN_MARKER
+from ol_config.gates_markers import SKIPPED_MARKER, not_run_warning
 from ol_config.loader import load_config
 from ol_config.schema import QualityGateConfig
 
-# Namespaced ``warnings`` markers, so a caller can filter for them without
-# matching on free text. Kept distinct from each other so an explicit
-# opt-out never reads like a failure.
-NOT_RUN_MARKER = "OL_GATES_NOT_RUN"
-SKIPPED_MARKER = "OL_GATES_SKIPPED"
+# ``NOT_RUN_MARKER`` / ``SKIPPED_MARKER`` live in ``ol_config.gates_markers``
+# so the batch processor (which must not import ``ol_mcp``) can emit the
+# exact same strings — issue #252.
 
 # Reason for a caller-requested skip — the parameter name is quoted so the
 # response tells the caller exactly which switch turned the gates off.
@@ -83,7 +83,7 @@ class GateOutcome:
             case GateStatus.RAN:
                 return None
             case GateStatus.NOT_RUN:
-                return f"{NOT_RUN_MARKER}: {self.reason}"
+                return not_run_warning(self.reason)
             case GateStatus.SKIPPED:
                 return f"{SKIPPED_MARKER}: {self.reason}"
 
