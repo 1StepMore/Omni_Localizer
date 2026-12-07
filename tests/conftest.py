@@ -272,3 +272,20 @@ sys.meta_path.insert(0, _HeavyImportBlocker())
 
 # Set default OL config path so tests run from suite root can find the config.
 os.environ.setdefault("OL_CONFIG_PATH", str(Path(__file__).parent.parent / "config" / "default.yaml"))
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolate_ol_cache(tmp_path_factory, monkeypatch):
+    """Give every test its own OL content cache.
+
+    ``src/cli/cache.py`` writes to ``~/.omni_cache/ol`` unless OMNI_CACHE_DIR is
+    set. Without this fixture a test run reads and writes the developer's real
+    cache: a hit returns a translation produced by an earlier run (or by a fake
+    LLM) instead of exercising the pipeline, so the same commit behaves
+    differently on a clean CI runner and on a working machine. Tests that assert
+    on cache behaviour set OMNI_CACHE_DIR themselves and still win.
+    """
+    monkeypatch.setenv("OMNI_CACHE_DIR", str(tmp_path_factory.mktemp("omni_cache")))
