@@ -29,3 +29,4 @@
 | docs/dev/validation-evidence/README.md | 37 |
 | docs/glossary_format.md | 230 |
 | docs/real_llm_runbook.md | 191 |
+| docs/rules/translation-contract.md | 46 |
