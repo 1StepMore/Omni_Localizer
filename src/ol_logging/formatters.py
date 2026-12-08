@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+from typing import Any, Callable
 
-import structlog
+from ol_logging._structlog import get_structlog
 
 TEXT_FORMATTER = "%(asctime)s.%(msecs)03d [%(levelname)s] [%(name)s] %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -39,6 +39,7 @@ def _is_json_mode() -> bool:
 
 def _build_processors() -> list:
     """Pre-processors used by both structlog and the ProcessorFormatter."""
+    structlog = get_structlog()
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.ExtraAdder(),
@@ -54,6 +55,7 @@ def _build_processors() -> list:
 
 def _build_final_renderer() -> Any:
     """Return the final renderer (JSON in json mode, ConsoleRenderer otherwise)."""
+    structlog = get_structlog()
     if _is_json_mode():
         return structlog.processors.JSONRenderer(sort_keys=True)
     return structlog.dev.ConsoleRenderer(colors=False)
@@ -81,10 +83,34 @@ def get_structlog_formatter() -> logging.Formatter:
     and want it to emit the same JSON/text shape as the structlog
     primary path.
     """
+    structlog = get_structlog()
     return structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=_build_processors(),
         processor=_build_final_renderer(),
     )
+
+
+class LazyProcessorFormatter(logging.Formatter):
+    """``ProcessorFormatter`` built on first ``format()`` call.
+
+    ``ol_cli`` calls ``init_logger()`` at import time. Building the real
+    structlog formatter there would import structlog before the CLI even
+    parses ``--help``; formatting only happens when a record is emitted,
+    so that is the earliest point where the import is actually needed.
+    """
+
+    def __init__(self, on_first_format: Callable[[], None] | None = None) -> None:
+        super().__init__()
+        self._on_first_format = on_first_format
+        self._formatter: logging.Formatter | None = None
+
+    def format(self, record: logging.LogRecord) -> str:
+        if self._formatter is None:
+            callback, self._on_first_format = self._on_first_format, None
+            if callback is not None:
+                callback()
+            self._formatter = get_structlog_formatter()
+        return self._formatter.format(record)
 
 
 def get_legacy_json_formatter() -> logging.Formatter:
