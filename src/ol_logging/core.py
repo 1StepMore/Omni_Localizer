@@ -5,36 +5,52 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import structlog
-
+from ol_logging._structlog import get_structlog
 from ol_logging.constants import INFO, LOG_DIR
-from ol_logging.formatters import _build_final_renderer, _build_processors
+from ol_logging.formatters import (
+    LazyProcessorFormatter,
+    _build_final_renderer,
+    _build_processors,
+)
 from ol_logging.handlers import get_console_handler, get_file_handler, is_console_enabled
 
 _initialized = False
+_named_logger_types: tuple[type, type] | None = None
 
 
-class _NamedPrintLogger(structlog.PrintLogger):
-    def __init__(self, file=None) -> None:
-        super().__init__(file)
-        self.name = "unnamed"
+def _get_named_logger_types() -> tuple[type, type]:
+    """Build the structlog-backed logger classes on first use.
 
+    The classes subclass ``structlog.PrintLogger``, so they cannot be
+    defined at module import time without importing structlog eagerly.
+    """
+    global _named_logger_types
+    if _named_logger_types is None:
+        structlog = get_structlog()
 
-class _NamedPrintLoggerFactory:
-    """Print logger factory that stores the logger name so ``add_logger_name`` works."""
+        class _NamedPrintLogger(structlog.PrintLogger):
+            def __init__(self, file=None) -> None:
+                super().__init__(file)
+                self.name = "unnamed"
 
-    def __init__(self, file=None) -> None:
-        self.file = file
+        class _NamedPrintLoggerFactory:
+            """Print logger factory that stores the logger name so ``add_logger_name`` works."""
 
-    def __call__(self, *args: Any) -> _NamedPrintLogger:
-        logger = _NamedPrintLogger(self.file)
-        if args:
-            first = args[0]
-            if isinstance(first, str):
-                logger.name = first
-            else:
-                logger.name = getattr(first, "name", "unnamed")
-        return logger
+            def __init__(self, file=None) -> None:
+                self.file = file
+
+            def __call__(self, *args: Any) -> _NamedPrintLogger:
+                logger = _NamedPrintLogger(self.file)
+                if args:
+                    first = args[0]
+                    if isinstance(first, str):
+                        logger.name = first
+                    else:
+                        logger.name = getattr(first, "name", "unnamed")
+                return logger
+
+        _named_logger_types = (_NamedPrintLogger, _NamedPrintLoggerFactory)
+    return _named_logger_types
 
 
 def configure_structlog(level: int, file: Any = None) -> None:
@@ -43,17 +59,24 @@ def configure_structlog(level: int, file: Any = None) -> None:
     If ``file`` is provided, structlog ``PrintLoggerFactory`` writes to
     that file (same file as the stdlib handler for unified JSONL output).
     """
+    structlog = get_structlog()
+    _, logger_factory = _get_named_logger_types()
     structlog.configure(
         processors=_build_processors() + [_build_final_renderer()],
         wrapper_class=structlog.make_filtering_bound_logger(level),
         context_class=dict,
-        logger_factory=_NamedPrintLoggerFactory(file=file),
+        logger_factory=logger_factory(file=file),
         cache_logger_on_first_use=True,
     )
 
 
 def init_logger(level: int = INFO, log_dir: Path = LOG_DIR) -> None:
-    """Initialize root logger with handlers + configure structlog."""
+    """Initialize root logger with handlers + lazily configure structlog.
+
+    structlog is imported (and configured) on the first log record instead
+    of here: ``ol_cli`` calls this at import time, and ``--help`` should not
+    pay for the logging rendering stack.
+    """
     global _initialized
     if _initialized:
         return
@@ -61,14 +84,24 @@ def init_logger(level: int = INFO, log_dir: Path = LOG_DIR) -> None:
     log_dir.mkdir(exist_ok=True, parents=True)
     from datetime import date
     log_file_path = log_dir / f"ol-{date.today().isoformat()}.log"
-    configure_structlog(level, file=open(log_file_path, "a", encoding="utf-8"))
+
+    configured = False
+
+    def _configure_on_first_record() -> None:
+        nonlocal configured
+        if configured:
+            return
+        configured = True
+        configure_structlog(level, file=open(log_file_path, "a", encoding="utf-8"))
+
+    formatter = LazyProcessorFormatter(on_first_format=_configure_on_first_record)
 
     root_logger = logging.getLogger("ol")
     root_logger.setLevel(level)
-    root_logger.addHandler(get_file_handler(log_dir, level))
+    root_logger.addHandler(get_file_handler(log_dir, level, formatter=formatter))
 
     if is_console_enabled():
-        root_logger.addHandler(get_console_handler(level))
+        root_logger.addHandler(get_console_handler(level, formatter=formatter))
 
     _initialized = True
 

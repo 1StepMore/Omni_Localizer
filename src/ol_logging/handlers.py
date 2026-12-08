@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 
 from ol_logging.constants import BACKUP_COUNT, LOG_FILE_PATTERN, MAX_BYTES
-from ol_logging.formatters import get_structlog_formatter
+from ol_logging.formatters import LazyProcessorFormatter
 
 
 class _AutoRolloverFileHandler(logging.handlers.RotatingFileHandler):
@@ -27,7 +27,9 @@ class _AutoRolloverFileHandler(logging.handlers.RotatingFileHandler):
         super().emit(record)
 
 
-def get_file_handler(log_dir: Path, level: int) -> logging.Handler:
+def get_file_handler(
+    log_dir: Path, level: int, formatter: logging.Formatter | None = None
+) -> logging.Handler:
     """Create rotating file handler."""
     log_dir.mkdir(exist_ok=True, parents=True)
     handler = _AutoRolloverFileHandler(
@@ -36,15 +38,17 @@ def get_file_handler(log_dir: Path, level: int) -> logging.Handler:
         backupCount=BACKUP_COUNT,
     )
     handler.setLevel(level)
-    handler.setFormatter(get_structlog_formatter())
+    handler.setFormatter(formatter or LazyProcessorFormatter())
     return handler
 
 
-def get_console_handler(level: int) -> logging.Handler:
+def get_console_handler(
+    level: int, formatter: logging.Formatter | None = None
+) -> logging.Handler:
     """Create console handler for optional stdout output."""
     handler = logging.StreamHandler()
     handler.setLevel(level)
-    handler.setFormatter(get_structlog_formatter())
+    handler.setFormatter(formatter or LazyProcessorFormatter())
     return handler
 
 
