@@ -40,6 +40,9 @@ app = typer.Typer(
     name="ol",
     help="Omni-Localizer: AI-native localization pipeline with automated quality control.",
     add_completion=False,
+    # Bare `ol` must not look like a successful no-op: print help and exit 2
+    # (same shape as `orf` / `autoinfo`), so agents notice nothing ran.
+    no_args_is_help=True,
 )
 
 
@@ -136,10 +139,10 @@ from cli.profile_doc import profile_doc  # noqa: E402,F401
 # ---------------------------------------------------------------------------
 # Register CLI commands with typer app
 # ---------------------------------------------------------------------------
-app.command()(translate_md)
-app.command()(translate_xliff)
-app.command()(translate_batch)
-app.command()(extract_warnings)
+app.command(help="Translate a Markdown file (input MD -> translated MD in the output directory).")(translate_md)
+app.command(help="Translate an XLIFF file (writes <target> elements to the output file).")(translate_xliff)
+app.command(help="Translate every document in a directory (batch MD/XLIFF -> output directory).")(translate_batch)
+app.command(help="Extract OL warning markers from an MD or XLIFF file as structured entries.")(extract_warnings)
 app.command()(capabilities)
 app.command()(shield_md)
 app.command()(unshield_md)
