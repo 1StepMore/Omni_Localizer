@@ -8,7 +8,7 @@
 | Document | Lines |
 |---|---:|
 | AGENTS.md | 199 |
-| README.md | 596 |
+| README.md | 609 |
 | docs/API.md | 466 |
 | docs/ARCHITECTURE.md | 393 |
 | docs/MCP-CONNECTION-TEMPLATE.md | 642 |

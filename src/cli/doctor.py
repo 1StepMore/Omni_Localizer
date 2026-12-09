@@ -55,6 +55,22 @@ def _unresolved_refs(model) -> list[str]:
     return missing
 
 
+def _all_unresolved_refs(config) -> list[str]:
+    """Every unset ``${VAR}`` reference across all configured models, in order.
+
+    Used by the doctor's failure output so the reader gets variable *names*
+    (never values) plus one copy-pasteable ``export`` line.
+    """
+    missing: list[str] = []
+    pool = config.llm_pool
+    for role in ("translation", "judging", "restoration"):
+        for model in getattr(pool, role, []) or []:
+            for var in _unresolved_refs(model):
+                if var not in missing:
+                    missing.append(var)
+    return missing
+
+
 def _missing_env_refs(config) -> list[str]:
     """Return the decorated refs of models that starve a role.
 
@@ -143,11 +159,31 @@ def doctor(
 
     ok = all(results.values())
 
+    unresolved: list[str] = []
+    if results["load_config_succeeds"] and not results["env_vars_resolve"]:
+        unresolved = _all_unresolved_refs(config)
+
     if json_output:
-        typer.echo(json.dumps({"ok": ok, "checks": results}, ensure_ascii=False))
+        typer.echo(json.dumps(
+            {"ok": ok, "checks": results, "unresolved_env": unresolved},
+            ensure_ascii=False,
+        ))
     else:
         for name, key in zip(_CHECK_NAMES, _JSON_KEYS):
             typer.echo(f"[{'PASS' if results[key] else 'FAIL'}] {name}")
+        if unresolved:
+            # The FAIL line alone says "something did not resolve" and leaves
+            # the reader to dig the names out of the warning stream.  Say what
+            # to set, and how to regenerate a config that fits this machine.
+            typer.echo(
+                "  fix: export " + " ".join(f"{var}=<value>" for var in unresolved),
+                err=True,
+            )
+            typer.echo(
+                "  hint: or run `ol init --non-interactive true --force` to write a "
+                "config whose keys match this machine",
+                err=True,
+            )
 
     if not ok:
         if results["load_config_succeeds"]:
