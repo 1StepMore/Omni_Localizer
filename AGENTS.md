@@ -116,7 +116,7 @@ Full tables: [`docs/dev/llm-pool.md`](docs/dev/llm-pool.md).
   base_url + key + model (cost is their call). Never fake quality
   evidence. `ol doctor` names the unresolved refs per starved role.
 - Provider/rate-limit semantics and the two-layer `${VAR}` resolution:
-  [`docs/dev/llm-pool.md`](docs/dev/llm-pool.md).
+  [`docs/dev/llm-pool.md`](docs/dev/llm-pool.md). 凭据坏了（无 key / 401 / 429 / 超时）：[`docs/dev/credential-failures.md`](docs/dev/credential-failures.md)。
 
 ## Tests
 
