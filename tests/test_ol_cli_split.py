@@ -24,6 +24,29 @@ class TestCLIEntryPoint:
         assert "translate-batch" in result.stdout
         assert "extract-warnings" in result.stdout
 
+    def test_bare_invocation_shows_help_and_exits_2(self):
+        """Bare `ol` prints help and exits 2 instead of a silent rc=0 no-op (#269)."""
+        from ol_cli import app
+        result = runner.invoke(app, [])
+        assert result.exit_code == 2
+        combined = result.stdout + getattr(result, "stderr", "")
+        assert "Usage" in combined
+        assert "Commands" in combined
+        # Substantial help text, not an empty "success".
+        assert len(combined) > 500
+
+    def test_every_command_has_help_text(self):
+        """Every registered subcommand has a one-line description (#270)."""
+        import typer.main
+        from ol_cli import app
+        group = typer.main.get_command(app)
+        missing = [
+            name
+            for name, command in group.commands.items()
+            if not (command.help or command.short_help)
+        ]
+        assert missing == []
+
     def test_version_flag(self):
         """ol --version shows version string."""
         from ol_cli import app
