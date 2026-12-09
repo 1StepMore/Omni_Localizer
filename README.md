@@ -102,6 +102,19 @@ What a missing or empty key looks like:
   `401` / `api key not found` — if you see that, check the variable is
   actually non-empty first.
 
+**When a model call itself fails** (the third branch, past "no key" and
+"key present"):
+
+| What you see | Meaning | What to do |
+|:--|:--|:--|
+| `401` / `invalid api key` | the key is present but rejected (expired, revoked, wrong vendor) | replace the key; OL does not retry an auth failure |
+| `429` / `rate limit exceeded` | the provider is throttling this key | wait ~60 s and re-run, or let the pool fall through to the next tier (it does so automatically; a run that exhausts every tier fails) |
+| connection timeout / DNS error | `base_url` unreachable from this machine | check `LLM_BASE_URL` and the network; `ol doctor` reports the variable that does not resolve |
+
+`ol doctor` prints `[FAIL] env vars resolve` plus one `fix: export …` line
+naming exactly the variables to set, and a `hint:` pointing at
+`ol init --non-interactive true --force` when regenerating is the better move.
+
 CI keeps the template from drifting: `config/local.example.yaml` must parse
 through `LLMPoolConfig` with ≥2 tiers per role
 (`scripts/check_local_example.py`, wired into the `test-full` job).
