@@ -83,6 +83,9 @@ _PROTECTED_RE = re.compile(
     r"v?\d+\.\d+(?:\.\d+)*(?:[a-zA-Z][\w]*)?"             # version (v1.2.3, 1.2.3-alpha)
     r"|"
     r"(?m:^[ \t]*\d+\.(?=[ \t]|$))"                       # ordered-list marker (line start)
+    r"|"
+    r"(?m:^[ \t]*\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*"     # SRT timecode line
+    r"\d{2}:\d{2}:\d{2}[,.]\d{3}[^\n]*)"
     r")",
     re.IGNORECASE,
 )

@@ -12,6 +12,117 @@ from ol_core.dataclass import TranslationUnit
 _MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)|!\[[^\]]*\]\[[^\]]*\]")
 
 
+# OL#274: SRT cue structure (index line + timecode line) is structural, not
+# prose. Handed to the LLM, it gets dropped or rewritten (a real en→zh run
+# deleted the first cue's index+timecode and turned ``00:00:02,500`` into
+# ``00：00：02，500``), which silently produces invalid SRT. Both lines are
+# shielded with ``[OL:CUE:NNNN]`` markers (keys ``cue_NNNN``) so the existing
+# ``unshield_markdown`` channel restores them byte-identical.
+_SRT_TIMECODE_RE = re.compile(
+    r"^\d{2}:\d{2}:\d{2}[,.]\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}[,.]\d{3}(?:[ \t].*)?$"
+)
+_SRT_INDEX_RE = re.compile(r"^\d{1,4}$")
+# Tolerant shape used only to *detect* a mangled timecode: full-width colon /
+# comma (or other arrow spellings) still reads as an attempted timecode, so a
+# line that matches this but not ``_SRT_TIMECODE_RE`` is flagged as corrupted.
+_SRT_TIMECODE_LIKE_RE = re.compile(
+    r"^\s*\d{2}\s*[:：]\s*\d{2}\s*[:：]\s*\d{2}\s*[,，.]\s*\d{3}"
+    r"\s*(?:-+>|→|=>|＞)\s*"
+    r"\d{2}\s*[:：]\s*\d{2}\s*[:：]\s*\d{2}\s*[,，.]\s*\d{3}"
+)
+_CUE_MARKER_PREFIX = "[OL:CUE:"
+
+
+def _strip_cr(line: str) -> tuple[str, str]:
+    """Split a trailing ``\\r`` off ``line`` (preserved for byte-identical output)."""
+    if line.endswith("\r"):
+        return line[:-1], "\r"
+    return line, ""
+
+
+def _shield_srt_cues_in_content(content: str) -> tuple[str, dict[str, str]]:
+    """Replace SRT cue index + timecode lines with ``[OL:CUE:NNNN]`` markers.
+
+    A line is a cue index only when the *next* line is a timecode, so a plain
+    numeric line in prose is left alone. Returns ``(shielded_content,
+    shield_map)``; keys restart at ``cue_0000`` per unit because each unit is
+    unshielded with its own map.
+    """
+    shield_map: dict[str, str] = {}
+    lines = content.split("\n")
+    counter = 0
+    for i, raw in enumerate(lines):
+        line, cr = _strip_cr(raw)
+        next_line = ""
+        if i + 1 < len(lines):
+            next_line, _ = _strip_cr(lines[i + 1])
+        is_timecode = bool(_SRT_TIMECODE_RE.match(line))
+        is_index = bool(_SRT_INDEX_RE.match(line)) and bool(
+            _SRT_TIMECODE_RE.match(next_line)
+        )
+        if not (is_timecode or is_index):
+            continue
+        marker = f"{_CUE_MARKER_PREFIX}{counter:04d}]"
+        shield_map[f"cue_{counter:04d}"] = line
+        lines[i] = marker + cr
+        counter += 1
+    return "\n".join(lines), shield_map
+
+
+def cue_integrity_warning(
+    shield_map: dict[str, str], translated_text: str,
+) -> str | None:
+    """Return an ``OL_WARN`` code when a translated SRT cue is corrupted.
+
+    ``translated_text`` is the still-shielded unit output (cue markers intact).
+    The source cue structure is recorded in ``shield_map``. Fails when:
+
+    - a cue marker was dropped or duplicated (cue count changed), or
+    - a timecode-like line is no longer a valid half-width timecode
+      (full-width ``：``/``，`` contamination), or
+    - the number of timecode / index lines changed.
+    """
+    cue_keys = [k for k in shield_map if k.startswith("cue_")]
+    if not cue_keys:
+        return None
+
+    # Marker integrity first: unshield_markdown would re-append missing
+    # originals, hiding a dropped cue from the line counts below.
+    for key in cue_keys:
+        index = int(key.rsplit("_", 1)[1])
+        marker = f"{_CUE_MARKER_PREFIX}{index:04d}]"
+        if translated_text.count(marker) != 1:
+            return "OL_WARN: CUE_COUNT_MISMATCH"
+
+    source_lines = [shield_map[k] for k in cue_keys]
+    source_timecodes = [ln for ln in source_lines if _SRT_TIMECODE_RE.match(ln)]
+    source_indices = [ln for ln in source_lines if _SRT_INDEX_RE.match(ln)]
+    if not source_timecodes:
+        return None
+
+    # Existing unshield channel (no bespoke restore logic) to inspect what
+    # the unit output will actually become.
+    from ol_md.shield import unshield_markdown
+
+    restored_lines = unshield_markdown(translated_text, shield_map).splitlines()
+    timecode_like = [ln for ln in restored_lines if _SRT_TIMECODE_LIKE_RE.match(ln)]
+    valid_timecodes = [ln for ln in timecode_like if _SRT_TIMECODE_RE.match(ln)]
+    if len(valid_timecodes) != len(timecode_like):
+        return "OL_WARN: CUE_TIMECODE_MANGLED"
+    if len(valid_timecodes) != len(source_timecodes):
+        return "OL_WARN: CUE_COUNT_MISMATCH"
+    output_indices = [
+        ln
+        for i, ln in enumerate(restored_lines)
+        if _SRT_INDEX_RE.match(ln)
+        and i + 1 < len(restored_lines)
+        and _SRT_TIMECODE_LIKE_RE.match(restored_lines[i + 1])
+    ]
+    if len(output_indices) != len(source_indices):
+        return "OL_WARN: CUE_COUNT_MISMATCH"
+    return None
+
+
 def _shield_images_in_content(content: str) -> tuple[str, dict[str, str]]:
     """Replace markdown images in unit content with ``[OL:IMG:NNNN]`` markers.
 
@@ -126,11 +237,15 @@ def extract_translatable_tokens(tokens, skip_urls: bool = True) -> Iterator[Tran
                     source_text = content
                     metadata = {'token_type': token_type}
                 if source_text.strip():
+                    # Two independent shields, one merged map: cue keys are
+                    # ``cue_NNNN`` and image keys ``image_NNNN``, so neither
+                    # can overwrite the other.
+                    source_text, cue_map = _shield_srt_cues_in_content(source_text)
                     source_text, image_map = _shield_images_in_content(source_text)
                     yield TranslationUnit(
                         unit_id=f'md_{current_unit_id}',
                         source_text=source_text,
-                        shield_map=image_map,
+                        shield_map={**cue_map, **image_map},
                         metadata=metadata,
                     )
                     current_unit_id += 1
