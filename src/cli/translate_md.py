@@ -524,6 +524,20 @@ async def _translate_one_unit(
             for prefix, value in zip(prefixes, translated_lines, strict=True)
         )
 
+    # OL#274: SRT cue structure is structural, not prose. If the model dropped
+    # a cue marker or rewrote a timecode (e.g. full-width ``：``/``，``), that is
+    # silent data corruption, not a translation. Route it through the existing
+    # fail-closed (untranslated) channel and fall back to the source text, so
+    # ``--allow-untranslated`` keeps valid SRT instead of the mangled output.
+    from ol_md.extractor import cue_integrity_warning
+
+    cue_warning = cue_integrity_warning(unit.shield_map, repaired)
+    if cue_warning:
+        untranslated = True
+        warning = f"{warning}; {cue_warning}" if warning else cue_warning
+        logger.warning(f"Unit {unit.unit_id}: {cue_warning}; keeping source text")
+        repaired = unit.source_text
+
     return _UnitTranslationResult(
         unit_id=unit.unit_id,
         translated=repaired,
