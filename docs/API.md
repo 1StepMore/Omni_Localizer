@@ -1,8 +1,8 @@
 # OL API Reference
 
-This document is the canonical reference for every command and tool exposed by **Omni-Localizer (OL)** v0.7.1. It covers the CLI, the MCP server, the LLM config format, the glossary format, and the TMX format. File paths are relative to the `Omni_Localizer/` repository root.
+This document is the canonical reference for every command and tool exposed by **Omni-Localizer (OL)** v0.7.2. It covers the CLI, the MCP server, the LLM config format, the glossary format, and the TMX format. File paths are relative to the `Omni_Localizer/` repository root.
 
-> **Status**: v0.7.1 (matches `pyproject.toml`). CLI and MCP contracts here are stable; minor flags may appear in patch releases.
+> **Status**: v0.7.2 (matches `pyproject.toml`). CLI and MCP contracts here are stable; minor flags may appear in patch releases.
 
 ---
 
@@ -320,7 +320,7 @@ Translate multiple short Markdown texts in series (with shared `ModelPool`). For
 Health check. No required input. Returns:
 
 ```json
-{"success": true, "content": {"module": "ol", "version": "0.7.1"}}
+{"success": true, "content": {"module": "ol", "version": "0.7.2"}}
 ```
 
 `auth_token` (a `shared_secret` alias) is accepted but optional unless `MCP_SHARED_SECRET` is set in the server environment.

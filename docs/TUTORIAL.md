@@ -34,7 +34,7 @@ What you get:
   target_lang: zh
   original_file: chapter1.md
   processor: "OL"
-  version: "0.7.1"
+  version: "0.7.2"
   translated_at: 2026-06-22T15:00:00Z
   ---
   ```
