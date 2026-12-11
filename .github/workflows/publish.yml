@@ -82,3 +82,9 @@ jobs:
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
           environment: pypi
+          # sigstore Rekor returns `500: unexpected result from transparency log`
+          # while generating the attestation, which aborts the whole publish
+          # *before* the upload (0.7.2 attempts: 48745578738, rerun, 48745799435).
+          # Same failure hit Omni_Re_Formatter v0.5.0. Attestation is not part of
+          # the release contract here, so turn it off until Rekor is healthy again.
+          attestations: false
