@@ -30,6 +30,45 @@ jobs:
           python -m pip install --upgrade pip
           pip install build
 
+      - name: Verify version consistency
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import pathlib
+          import sys
+          import tomllib
+
+          pyproject = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          pyproject_version = pyproject["project"]["version"]
+          event = os.environ.get("EVENT_NAME", "")
+          input_version = os.environ.get("INPUT_VERSION", "").strip()
+          ref_name = os.environ.get("REF_NAME", "").strip()
+          tag_version = ref_name[1:] if ref_name.startswith("v") else ref_name
+
+          if event == "workflow_dispatch":
+              actual, expected = input_version, pyproject_version
+          elif event == "push" and ref_name.startswith("v"):
+              actual, expected = tag_version, pyproject_version
+          else:
+              print(f"::error::unsupported trigger: event={event}, ref={ref_name}")
+              sys.exit(1)
+
+          reading = (
+              f"input version={input_version or '(none)'}, "
+              f"pyproject version={pyproject_version}, "
+              f"tag={ref_name if event == 'push' else '(none)'}"
+          )
+          if actual != expected:
+              print(f"::error::version mismatch: {reading}")
+              sys.exit(1)
+
+          print(f"Version check OK: {reading}")
+          PY
+
       - name: Build package
         run: python -m build
 

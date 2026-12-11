@@ -6,7 +6,7 @@
 > path, chaining tool calls, handling errors, propagating trace context,
 > and setting up path security.
 
-**Applies to:** OPP v0.9.1, OL v0.7.1, ORF v0.4.17, Suite v0.4.0.
+**Applies to:** OPP v0.9.1, OL v0.7.2, ORF v0.4.17, Suite v0.4.0.
 
 ---
 
