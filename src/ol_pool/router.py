@@ -1529,6 +1529,17 @@ class ModelPool:
         if glossary is not None and hasattr(glossary, "inject_into_prompt"):
             prompt = glossary.inject_into_prompt(text, prompt)
 
+        # Issue #278: deterministic built-in terminology (quarter
+        # abbreviations Q1..Q4). This runs even when no user glossary is
+        # configured, because config/default.yaml ships glossary_path: null.
+        # A user-supplied term for the same source always wins.
+        from ol_terminology.glossary import inject_builtin_terms
+
+        prompt = inject_builtin_terms(
+            prompt, text, target_lang=target_lang,
+            existing_terms=getattr(glossary, "terms", None),
+        )
+
         # Issue #189: callers may append a one-off retranslation instruction
         # (e.g. after detecting the LLM echoed the source back unchanged).
         # Appended to the already-assembled prompt — no new template.
