@@ -394,3 +394,92 @@ class TestAiShangHaierGlossaryFixture:
         matches = g.find_relevant("三翼鸟平台是海尔的高端品牌")
         ids = [src for src, _ in matches]
         assert "三翼鸟" in ids
+
+
+# ============================================================================
+# Issue #278: Q1..Q4 must resolve deterministically, not via prompt luck
+# ============================================================================
+
+class TestQuarterAbbreviationTerminology:
+    """Financial-table quarter abbreviations (Issue #278).
+
+    The regression: Q1 was translated as 「问题1」 (Question 1) while Q2/Q3
+    in the same column became quarters. These are deterministic assertions on
+    the terminology layer only — no LLM output is involved.
+    """
+
+    FINANCIAL_TEXT = (
+        "财务摘要 季度 收入 增长 "
+        "Q1 120万美元 +12% Q2 150万美元 +25% "
+        "Q3 180万美元 +20% Q4 200万美元 +10%"
+    )
+
+    def test_financial_context_expands_all_four_quarters_zh(self):
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        terms = resolve_quarter_terms(self.FINANCIAL_TEXT, target_lang="zh")
+
+        assert terms["Q1"]["translation"] == "第一季度"
+        assert terms["Q2"]["translation"] == "第二季度"
+        assert terms["Q3"]["translation"] == "第三季度"
+        assert terms["Q4"]["translation"] == "第四季度"
+        assert "问题" not in terms["Q1"]["translation"]
+
+    def test_numeric_row_alone_is_enough_context(self):
+        """A lone table row has no header, but currency/percent still signals a quarter."""
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        terms = resolve_quarter_terms("Q1 120万美元 +12%", target_lang="zh")
+
+        assert terms["Q1"]["translation"] == "第一季度"
+
+    def test_without_context_the_abbreviation_is_pinned(self):
+        """A bare Q1 is ambiguous, so it is preserved instead of guessed."""
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        terms = resolve_quarter_terms("Q1", target_lang="zh")
+
+        assert terms["Q1"]["translation"] == "Q1"
+
+    def test_no_quarter_token_returns_empty(self):
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        assert resolve_quarter_terms("季度 收入 增长", target_lang="zh") == {}
+        assert resolve_quarter_terms("", target_lang="zh") == {}
+
+    def test_q10_is_not_treated_as_q1(self):
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        assert resolve_quarter_terms("Q10 120万美元", target_lang="zh") == {}
+
+    def test_english_target_expands_to_english_names(self):
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        terms = resolve_quarter_terms("Revenue growth Q1 120 USD", target_lang="en")
+
+        assert terms["Q1"]["translation"] == "first quarter"
+
+    def test_unknown_target_keeps_the_abbreviation(self):
+        from ol_terminology.glossary import resolve_quarter_terms
+
+        terms = resolve_quarter_terms(self.FINANCIAL_TEXT, target_lang="fr")
+
+        assert terms["Q1"]["translation"] == "Q1"
+
+    def test_inject_builtin_terms_appends_the_deterministic_line(self):
+        from ol_terminology.glossary import inject_builtin_terms
+
+        out = inject_builtin_terms("Translate.", "Q1 120万美元", target_lang="zh")
+
+        assert out.startswith("Translate.")
+        assert "Q1→第一季度" in out
+
+    def test_inject_builtin_terms_never_overrides_a_user_term(self):
+        from ol_terminology.glossary import inject_builtin_terms
+
+        out = inject_builtin_terms(
+            "Translate.", "Q1 120万美元", target_lang="zh",
+            existing_terms={"Q1": ["问题1"]},
+        )
+
+        assert out == "Translate."
