@@ -98,6 +98,8 @@ markers = [
     "real_llm_required: test requires a real LLM call (OMNI_RUN_REAL_LLM=1)",
     "real_llm_optional: test may use real LLM if available, mocks otherwise",
     "ast_guard: static AST guard over src/ol_mcp (path-denial routing + constant privacy)",
+    "benchmark: throughput benchmark tests (run with -m benchmark)",
+    "requires_ol: test exercises the OL CLI end-to-end",
 ]
 
 [tool.ruff]
