@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 
 from typer.testing import CliRunner
 
@@ -25,6 +26,8 @@ from ol_cli import app
 runner = CliRunner()
 
 ENV = {"OMNI_TEST_FAKE_LLM": "1"}
+
+DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "default.yaml"
 
 # Human-readable checklist names (must match src/cli/doctor.py display).
 CHECK_NAMES = (
@@ -180,6 +183,84 @@ def test_doctor_pass_single_provider_key(tmp_path, monkeypatch):
     )
     assert "env vars resolve" in result.output
     assert "[FAIL]" not in result.output
+
+
+def _doctor_json(cfg):
+    """Invoke ``ol doctor --json`` and return (result, parsed payload)."""
+    result = runner.invoke(app, ["doctor", "--config", str(cfg), "--json"], env=ENV)
+    payload = None
+    for line in result.output.splitlines():
+        if line.startswith('{"ok"'):
+            payload = json.loads(line)
+            break
+    assert payload is not None, f"no JSON payload in output: {result.output!r}"
+    return result, payload
+
+
+def test_doctor_fail_default_config_without_any_key(monkeypatch):
+    """#243: no key at all → env check FAIL, unresolved_env names the vars."""
+    import ol_config.loader as loader_mod
+
+    monkeypatch.setattr(loader_mod, "_load_env_file", lambda: None)
+    _unset_all_pool_env(monkeypatch, DEFAULT_CONFIG)
+
+    result, payload = _doctor_json(DEFAULT_CONFIG)
+    assert result.exit_code == ExitCode.PIPELINE_ERROR
+    assert payload["ok"] is False
+    assert payload["checks"]["env_vars_resolve"] is False
+    assert payload["unresolved_env"], "unresolved_env must name what is missing"
+    assert "ZHIPU_API_KEY" in payload["unresolved_env"]
+    # Variable names only, never values.
+    assert all("=" not in name for name in payload["unresolved_env"])
+
+    human = runner.invoke(app, ["doctor", "--config", str(DEFAULT_CONFIG)], env=ENV)
+    assert human.exit_code == ExitCode.PIPELINE_ERROR
+    assert "[FAIL] env vars resolve" in human.output
+    assert "fix: export" in human.output
+    assert "ZHIPU_API_KEY=<value>" in human.output
+
+
+def test_doctor_pass_default_config_with_one_provider_key(monkeypatch):
+    """#243 BYOK: one provider key still satisfies every configured role."""
+    import ol_config.loader as loader_mod
+
+    monkeypatch.setattr(loader_mod, "_load_env_file", lambda: None)
+    _unset_all_pool_env(monkeypatch, DEFAULT_CONFIG)
+    monkeypatch.setenv("ZHIPU_API_KEY", "sk-dummy")
+
+    result = runner.invoke(app, ["doctor", "--config", str(DEFAULT_CONFIG)], env=ENV)
+    assert result.exit_code == ExitCode.SUCCESS, result.output
+    assert "[PASS] env vars resolve" in result.output
+    assert "[FAIL]" not in result.output
+
+
+def test_doctor_env_check_judges_raw_yaml_not_loaded_config(monkeypatch):
+    """#243: the env check must read the raw ${VAR} literals.
+
+    Simulates a loader that already expanded/stripped the refs (the reported
+    root cause): the loaded model objects look fully configured, but the raw
+    YAML still references unset variables, so doctor must FAIL.
+    """
+    import ol_config.loader as loader_mod
+
+    monkeypatch.setattr(loader_mod, "_load_env_file", lambda: None)
+    _unset_all_pool_env(monkeypatch, DEFAULT_CONFIG)
+    real_load_config = loader_mod.load_config
+
+    def _load_with_refs_stripped(path):
+        config, glossary = real_load_config(path)
+        for role in ("translation", "judging", "restoration", "profiling"):
+            for model in getattr(config.llm_pool, role, []) or []:
+                model.model = "stripped"
+                model.api_key = ""
+                model.base_url = "https://example.invalid/v1"
+        return config, glossary
+
+    monkeypatch.setattr(loader_mod, "load_config", _load_with_refs_stripped)
+
+    result = runner.invoke(app, ["doctor", "--config", str(DEFAULT_CONFIG)], env=ENV)
+    assert result.exit_code == ExitCode.PIPELINE_ERROR, result.output
+    assert "[FAIL] env vars resolve" in result.output
 
 
 def test_doctor_json_output(tmp_path):
