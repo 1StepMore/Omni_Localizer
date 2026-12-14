@@ -17,6 +17,40 @@ HTML_BLOCK_PATTERN = re.compile(
 )
 AUTOLINK_PATTERN = re.compile(r'<((https?|ftp|mailto):[^\s<>]+)>')
 
+# OL#286: machine tokens (timecodes, version numbers, IPv4 addresses and
+# issue/PR ids) are not natural language. Left to the LLM they get
+# "translated" into shapes downstream parsers reject -- a real en→zh run
+# turned the SRT timecode 00:01:23,450 into 00：01：23，450 (full-width
+# colon/comma). They are shielded with [OL:TOKEN:NNNN] markers (keys
+# token_NNNN) exactly like inline code, and restored through the same
+# shield_map channel. Each pattern only matches shapes that cannot be
+# ordinary prose; the ratio 3:2 deliberately does NOT match.
+TIMECODE_PATTERN = re.compile(
+    r'(?<!\d)'
+    r'(?:'
+    r'\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}'   # HH:MM:SS,mmm (SRT/VTT)
+    r'|\d{1,2}:\d{2}:\d{2}'             # HH:MM:SS
+    r'|\d{1,2}:\d{2}'                   # MM:SS
+    r')'
+    r'(?!\d)'
+)
+VERSION_PATTERN = re.compile(
+    r'(?<![\d.])v?\d+\.\d+\.\d+'
+    r'(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?'
+    r'(?![\d.])'
+)
+IPV4_PATTERN = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
+ISSUE_PATTERN = re.compile(r'(?<!\d)(?:#|GH-|PR-)\d{2,6}(?!\d)')
+
+# Ordered on purpose: IPv4 runs before VERSION so 192.168.0.1 is not
+# partially consumed as the version 192.168.0.
+TOKEN_PATTERNS = (
+    TIMECODE_PATTERN,
+    IPV4_PATTERN,
+    VERSION_PATTERN,
+    ISSUE_PATTERN,
+)
+
 # E2E-78: switch from \x00OL_TYPE_NNNN\x00 (NUL-delimited) to
 # [OL:TYPE:NNNN] (ASCII-delimited). Real LLMs frequently strip or
 # mangle the NUL control character, which silently dropped shielded
@@ -36,7 +70,12 @@ _KEY_TO_TYPE = {
     'image': 'IMG',
     'html_block': 'HTML',
     'autolink': 'AUTOLINK',
+    'token': 'TOKEN',
 }
+
+
+class ShieldIntegrityError(RuntimeError):
+    """A shielded span was not restored verbatim (OL#286 self-check)."""
 
 
 def _make_marker(type_name: str, index: int) -> str:
@@ -47,6 +86,28 @@ def _key_to_marker(key: str) -> str:
     prefix, _, index_str = key.rpartition('_')
     type_name = _KEY_TO_TYPE.get(prefix, prefix.upper())
     return _make_marker(type_name, int(index_str))
+
+
+def shield_machine_tokens(
+    text: str, shield_map: dict[str, str], counter: int = 0,
+) -> tuple[str, int]:
+    """Shield machine tokens in ``text`` into ``shield_map``.
+
+    Shared by :func:`shield_markdown` (MD channel) and the MD unit
+    extractor so both paths protect the same shapes. Keys are
+    ``token_NNNN`` (restored by :func:`unshield_markdown`), starting at
+    ``counter``. Returns ``(shielded_text, next_counter)``.
+    """
+    for pattern in TOKEN_PATTERNS:
+        for match in reversed(list(pattern.finditer(text))):
+            shield_map[f'token_{counter:04d}'] = match.group(0)
+            text = (
+                text[:match.start()]
+                + _make_marker('TOKEN', counter)
+                + text[match.end():]
+            )
+            counter += 1
+    return text, counter
 
 
 def shield_markdown(md_text: str) -> tuple[str, dict[str, str]]:
@@ -122,6 +183,12 @@ def shield_markdown(md_text: str) -> tuple[str, dict[str, str]]:
         shield_map[key] = match.group(0)
         text = text[:match.start()] + marker + text[match.end():]
 
+    # 8. Machine tokens (OL#286) -- after inline code / links / images /
+    # HTML / autolinks so already-shielded spans are never touched.
+    text, counters['token'] = shield_machine_tokens(
+        text, shield_map, counters['token'],
+    )
+
     return text, shield_map
 
 
@@ -184,12 +251,44 @@ def restore_image_ref_integrity(text: str, shield_map: dict[str, str]) -> str:
     return IMAGE_REF_RE.sub(_fix, text)
 
 
+def _verify_machine_token_restoration(
+    shielded_text: str,
+    restored_text: str,
+    shield_map: dict[str, str],
+) -> None:
+    """OL#286 self-check: machine tokens must come back byte-identical.
+
+    The legacy shield families deliberately degrade to an ``OL_WARN`` block
+    when a marker is dropped (E2E-78 contract), but a machine token is not
+    prose: a lost or duplicated marker silently changes a timecode, version,
+    IPv4 address or issue id. For the token family the marker count in the
+    shielded text must match the number of ``token_NNNN`` entries in
+    ``shield_map`` one-to-one, and every original token must reappear
+    verbatim in the restored text. Any mismatch raises instead of degrading.
+    """
+    token_items = {k: v for k, v in shield_map.items() if k.startswith('token_')}
+    if not token_items:
+        return
+    found = sum(shielded_text.count(_key_to_marker(k)) for k in token_items)
+    if found != len(token_items):
+        raise ShieldIntegrityError(
+            "machine-token marker count mismatch: shield_map has "
+            f"{len(token_items)} token(s), shielded text carries {found} marker(s)"
+        )
+    for key, original in token_items.items():
+        if original not in restored_text:
+            raise ShieldIntegrityError(
+                f"machine token {key} ({original!r}) missing from restored text"
+            )
+
+
 def unshield_markdown(translated_text: str, shield_map: dict[str, str]) -> str:
     """Restore the original content for each shielded marker in the text.
 
     E2E-78: missing markers are appended at the end under an
     OL_WARN:missing_shields HTML comment so content is never silently
-    lost.
+    lost. OL#286 machine tokens are stricter: a dropped or duplicated
+    token marker raises :class:`ShieldIntegrityError` instead.
     """
     import logging
     log = logging.getLogger("ol_md.shield")
@@ -226,7 +325,10 @@ def unshield_markdown(translated_text: str, shield_map: dict[str, str]) -> str:
         )
     # #244 F3: heal model-mangled image refs (underscore-stripped paths,
     # garbage glued into the URL) back to their shielded originals.
-    return restore_image_ref_integrity(result, shield_map)
+    result = restore_image_ref_integrity(result, shield_map)
+    # OL#286: never let a machine token be dropped or duplicated silently.
+    _verify_machine_token_restoration(translated_text, result, shield_map)
+    return result
 
 
 def get_placeholders_in_text(text: str) -> list[str]:
