@@ -347,6 +347,19 @@ async def _translate_one_unit(
     status = "ok"
     error_msg: str | None = None
 
+    # OL#286: a shielded machine token must reach the model as its
+    # [OL:TOKEN:NNNN] marker. If an upstream layer ever hands us the restored
+    # original instead, the LLM sees a raw timecode and "translates" it to
+    # full-width punctuation -- the exact bug this shield exists to prevent.
+    # Cheap invariant, loud log (never silently ship the unshielded token).
+    _token_keys = [k for k in unit.shield_map if k.startswith("token_")]
+    if _token_keys and "[OL:TOKEN:" not in unit.source_text:
+        logger.warning(
+            f"Unit {unit.unit_id}: shield_map carries {len(_token_keys)} "
+            "machine token(s) but source_text has no [OL:TOKEN:NNNN] marker; "
+            "the model would receive the raw token"
+        )
+
     try:
         async with sem:
             styleguide_context: str | None = None
@@ -887,12 +900,33 @@ async def _translate_md_units_concurrent(
         styleguide=styleguide,
     )
 
+    from ol_md.shield import ShieldIntegrityError
+
     for i, result in enumerate(results):
         if result.status not in ("ok", "transport_error"):
             logger.warning(
                 f"Unit {units[i].unit_id} status={result.status}: {result.error}"
             )
-        unshielded = unshield_markdown(result.translated, units[i].shield_map)
+        try:
+            unshielded = unshield_markdown(result.translated, units[i].shield_map)
+        except ShieldIntegrityError as exc:
+            # OL#286: a dropped/duplicated machine token is corruption, not a
+            # translation. Fail closed to the restored source for this unit,
+            # and mark it untranslated so the #189 fail-closed gate cannot
+            # mistake the degraded output for a successful run.
+            logger.warning(
+                f"Unit {units[i].unit_id} machine-token integrity failed "
+                f"({exc}); keeping source text"
+            )
+            unshielded = unshield_markdown(
+                units[i].source_text, units[i].shield_map,
+            )
+            result.untranslated = True
+            _integrity = "OL_WARN: MACHINE_TOKEN_INTEGRITY"
+            result.warning = (
+                f"{result.warning}; {_integrity}"
+                if result.warning else _integrity
+            )
         units[i].target_text = unshielded
 
     if polish and units:

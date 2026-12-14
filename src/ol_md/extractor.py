@@ -102,9 +102,15 @@ def cue_integrity_warning(
 
     # Existing unshield channel (no bespoke restore logic) to inspect what
     # the unit output will actually become.
-    from ol_md.shield import unshield_markdown
+    from ol_md.shield import ShieldIntegrityError, unshield_markdown
 
-    restored_lines = unshield_markdown(translated_text, shield_map).splitlines()
+    try:
+        restored = unshield_markdown(translated_text, shield_map)
+    except ShieldIntegrityError:
+        # OL#286: a machine token was dropped or duplicated -- report it on
+        # the existing fail-closed cue channel instead of raising here.
+        return "OL_WARN: MACHINE_TOKEN_MISMATCH"
+    restored_lines = restored.splitlines()
     timecode_like = [ln for ln in restored_lines if _SRT_TIMECODE_LIKE_RE.match(ln)]
     valid_timecodes = [ln for ln in timecode_like if _SRT_TIMECODE_RE.match(ln)]
     if len(valid_timecodes) != len(timecode_like):
@@ -237,15 +243,18 @@ def extract_translatable_tokens(tokens, skip_urls: bool = True) -> Iterator[Tran
                     source_text = content
                     metadata = {'token_type': token_type}
                 if source_text.strip():
-                    # Two independent shields, one merged map: cue keys are
-                    # ``cue_NNNN`` and image keys ``image_NNNN``, so neither
-                    # can overwrite the other.
+                    # Independent shields, one merged map: cue keys are
+                    # ``cue_NNNN``, image keys ``image_NNNN`` and machine-token
+                    # keys ``token_NNNN``, so none can overwrite another.
+                    from ol_md.shield import shield_machine_tokens
                     source_text, cue_map = _shield_srt_cues_in_content(source_text)
                     source_text, image_map = _shield_images_in_content(source_text)
+                    token_map: dict[str, str] = {}
+                    source_text, _ = shield_machine_tokens(source_text, token_map)
                     yield TranslationUnit(
                         unit_id=f'md_{current_unit_id}',
                         source_text=source_text,
-                        shield_map={**cue_map, **image_map},
+                        shield_map={**cue_map, **image_map, **token_map},
                         metadata=metadata,
                     )
                     current_unit_id += 1
