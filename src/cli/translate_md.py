@@ -908,21 +908,28 @@ async def _translate_md_units_concurrent(
                 f"Unit {units[i].unit_id} status={result.status}: {result.error}"
             )
         try:
-            unshielded = unshield_markdown(result.translated, units[i].shield_map)
+            unshielded = unshield_markdown(
+                result.translated, units[i].shield_map, strict=True,
+            )
         except ShieldIntegrityError as exc:
-            # OL#286: a dropped/duplicated machine token is corruption, not a
-            # translation. Fail closed to the restored source for this unit,
-            # and mark it untranslated so the #189 fail-closed gate cannot
-            # mistake the degraded output for a successful run.
+            # OL#286/#288: a dropped/duplicated shield marker is corruption,
+            # not a translation. Fail closed to the restored source for this
+            # unit, and mark it untranslated so the #189 fail-closed gate
+            # cannot mistake the degraded output for a successful run.
+            _kind = "machine-token" if "token" in str(exc) else "shield"
             logger.warning(
-                f"Unit {units[i].unit_id} machine-token integrity failed "
+                f"Unit {units[i].unit_id} {_kind} integrity failed "
                 f"({exc}); keeping source text"
             )
             unshielded = unshield_markdown(
                 units[i].source_text, units[i].shield_map,
             )
             result.untranslated = True
-            _integrity = "OL_WARN: MACHINE_TOKEN_INTEGRITY"
+            _integrity = (
+                "OL_WARN: MACHINE_TOKEN_INTEGRITY"
+                if _kind == "machine-token"
+                else "OL_WARN: SHIELD_INTEGRITY"
+            )
             result.warning = (
                 f"{result.warning}; {_integrity}"
                 if result.warning else _integrity

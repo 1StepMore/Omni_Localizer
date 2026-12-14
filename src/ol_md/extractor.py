@@ -243,18 +243,25 @@ def extract_translatable_tokens(tokens, skip_urls: bool = True) -> Iterator[Tran
                     source_text = content
                     metadata = {'token_type': token_type}
                 if source_text.strip():
-                    # Independent shields, one merged map: cue keys are
-                    # ``cue_NNNN``, image keys ``image_NNNN`` and machine-token
-                    # keys ``token_NNNN``, so none can overwrite another.
-                    from ol_md.shield import shield_machine_tokens
+                    # Structural shields first (SRT cue lines, images), then
+                    # the shared markdown shield -- the same rules as
+                    # ``ol_buses.md_bus.extract_translatable_tokens``: inline
+                    # code, math, links, HTML, autolinks and, last, machine
+                    # tokens. Running it once on already-structural text means
+                    # no span is claimed by two passes.
+                    from ol_md.shield import shield_markdown
                     source_text, cue_map = _shield_srt_cues_in_content(source_text)
                     source_text, image_map = _shield_images_in_content(source_text)
-                    token_map: dict[str, str] = {}
-                    source_text, _ = shield_machine_tokens(source_text, token_map)
+                    source_text, md_map = shield_markdown(source_text)
                     yield TranslationUnit(
                         unit_id=f'md_{current_unit_id}',
                         source_text=source_text,
-                        shield_map={**cue_map, **image_map, **token_map},
+                        # Restore order matters: ``md_map`` markers may wrap
+                        # an earlier ``[OL:IMG:]`` marker (e.g. an image inside
+                        # inline code), so the outer shield must be restored
+                        # before the inner one. dict order is the unshield
+                        # order.
+                        shield_map={**md_map, **image_map, **cue_map},
                         metadata=metadata,
                     )
                     current_unit_id += 1
@@ -267,16 +274,18 @@ def extract_and_shield_md_units(md_text: str) -> list[TranslationUnit]:
     """Parse MD text and extract translatable units for concurrent translation.
 
     Each unit corresponds to an inline token's text content. Markdown
-    structure (code fences, links, tables) is preserved at the token level —
-    only bare text reaches the LLM, except markdown images (OL#215), which
-    are shielded into ``[OL:IMG:NNNN]`` markers with a per-unit shield_map.
+    structure (code fences, links, tables) is preserved at the token level.
+    Every unit body is shielded with the shared ``ol_md.shield`` rules
+    (inline code, math, links, images, HTML, autolinks, machine tokens) --
+    the same set ``ol_buses.md_bus.extract_translatable_tokens`` applies --
+    with the per-unit shield_map used to restore it verbatim.
 
     Args:
         md_text: Raw markdown text
 
     Returns:
-        List of TranslationUnits with source_text and empty shield_map,
-        in token order for 1:1 mapping with TokenPositionTracker.rebuild().
+        List of TranslationUnits with source_text and shield_map, in token
+        order for 1:1 mapping with TokenPositionTracker.rebuild().
     """
     from ol_buses.md_bus import parse_md_to_tokens
     tokens = parse_md_to_tokens(md_text)

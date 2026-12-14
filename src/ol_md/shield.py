@@ -75,7 +75,7 @@ _KEY_TO_TYPE = {
 
 
 class ShieldIntegrityError(RuntimeError):
-    """A shielded span was not restored verbatim (OL#286 self-check)."""
+    """A shielded span was not restored verbatim (OL#286/#288 self-check)."""
 
 
 def _make_marker(type_name: str, index: int) -> str:
@@ -135,7 +135,10 @@ def shield_markdown(md_text: str) -> tuple[str, dict[str, str]]:
         counters['inline_code'] += 1
         key = f"inline_code_{idx:04d}"
         marker = _make_marker('CODE_i', idx)
-        shield_map[key] = match.group(1)
+        # Store the full span (backticks included): the marker replaces the
+        # whole match, so keeping only group(1) would silently drop the
+        # delimiters on restore (OL#288).
+        shield_map[key] = match.group(0)
         text = text[:match.start()] + marker + text[match.end():]
 
     # 3. Math (block $$..$$ and inline $..$)
@@ -282,13 +285,20 @@ def _verify_machine_token_restoration(
             )
 
 
-def unshield_markdown(translated_text: str, shield_map: dict[str, str]) -> str:
+def unshield_markdown(
+    translated_text: str, shield_map: dict[str, str], strict: bool = False,
+) -> str:
     """Restore the original content for each shielded marker in the text.
 
     E2E-78: missing markers are appended at the end under an
     OL_WARN:missing_shields HTML comment so content is never silently
     lost. OL#286 machine tokens are stricter: a dropped or duplicated
     token marker raises :class:`ShieldIntegrityError` instead.
+
+    ``strict`` (OL#288) extends that fail-closed behaviour to every entry
+    in ``shield_map``: a dropped or duplicated marker raises instead of
+    degrading to the append-at-end path. The MD unit pipeline opts in;
+    direct/legacy callers keep the E2E-78 contract.
     """
     import logging
     log = logging.getLogger("ol_md.shield")
@@ -306,6 +316,11 @@ def unshield_markdown(translated_text: str, shield_map: dict[str, str]) -> str:
             # the LLM repeats a shielded marker (T13-02 residual flaky).
             result = result.replace(marker, original_content, 1)
             if count > 1:
+                if strict:
+                    raise ShieldIntegrityError(
+                        f"shield marker {key} ({marker}) appears {count} "
+                        "time(s) in model output; expected exactly one"
+                    )
                 result = result.replace(marker, '')
                 log.warning(
                     "unshield_markdown: marker %s appeared %d times in LLM output; "
@@ -313,6 +328,11 @@ def unshield_markdown(translated_text: str, shield_map: dict[str, str]) -> str:
                     marker, count, count - 1,
                 )
     if missing:
+        if strict:
+            raise ShieldIntegrityError(
+                "shield marker(s) missing from model output: "
+                + ", ".join(key for key, _ in missing)
+            )
         warn_lines = ["<!-- OL_WARN:missing_shields " + ",".join(k for k, _ in missing) + " -->"]
         for _, content in missing:
             warn_lines.append(content)
