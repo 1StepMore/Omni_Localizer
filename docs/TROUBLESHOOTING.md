@@ -472,7 +472,39 @@ Run without `--json` first to see the human-readable error, then re-run with `--
 
 ---
 
-## 16. Where to get more help
+## 16. `TypeError: Server.__init__() got an unexpected keyword argument 'on_list_tools'`
+
+**Symptom**
+
+```
+$ ol-mcp
+TypeError: Server.__init__() got an unexpected keyword argument 'on_list_tools'
+```
+
+**Cause**
+
+You installed `omni-localizer` 0.7.2+ (whose `ol_mcp` targets the mcp 2.x API) but have mcp 1.x in the environment. The `[mcp]` extra requires `mcp>=2.0.0,<3.0.0`; `src/ol_mcp/tools.py` builds the server with the mcp 2.x signature `Server("ol-mcp", on_list_tools=…, on_call_tool=…)`, which mcp 1.x does not accept. Consumers that don't install the extra can pull in an old mcp transitively (OL#281).
+
+**Fix**
+
+Install/upgrade the extra, then verify the mcp version:
+
+```bash
+pip install -U "omni-localizer[mcp]"
+pip show mcp    # Version must be 2.x
+```
+
+If another dependency pins `mcp<2` and you must stay on mcp 1.x, pin the pre-migration release instead:
+
+```bash
+pip install "omni-localizer<0.7.2"
+```
+
+`omni-localizer` 0.7.1 with mcp 1.30 works (tested). Background: PyPI 0.7.1 still ships the pre-migration code; mcp 2.x support landed in 0.7.2's `ol_mcp` (OL#276/#281).
+
+---
+
+## 17. Where to get more help
 
 - Read `docs/glossary_format.md` for the full glossary spec and validation rules.
 - Read `docs/real_llm_runbook.md` for cost-controlled real-LLM testing.
