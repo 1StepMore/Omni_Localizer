@@ -12,6 +12,7 @@ import hashlib
 import logging
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 # CACHE_DIR_NAME is the per-module subdirectory under OMNI_CACHE_DIR.
@@ -138,13 +139,31 @@ def _check_cache(
         polish=polish,
     )
     cache_file = _cache_root() / f"{key}{ext}"
-    if cache_file.exists():
-        target = output_path / input_path.name
-        target.parent.mkdir(parents=True, exist_ok=True)
+    if not cache_file.exists():
+        return False
+    try:
+        size = cache_file.stat().st_size
+    except OSError:
+        size = 0
+    if size <= 0:
+        # Issue #283: a zero-byte entry is a torn/aborted write, not a
+        # translation. Treat it as a miss and drop it so the next write can
+        # replace it; never copy empty bytes into the output as a "hit".
+        try:
+            cache_file.unlink()
+        except OSError:
+            pass
+        _cache_logger.debug(f"Discarding empty cache entry: {cache_file}")
+        return False
+    target = output_path / input_path.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
         shutil.copy(cache_file, target)
-        _cache_logger.info(f"Cache hit: {cache_file} -> {target}")
-        return True
-    return False
+    except FileNotFoundError:
+        # Lost a race with a concurrent writer/reader that removed the entry.
+        return False
+    _cache_logger.info(f"Cache hit: {cache_file} -> {target}")
+    return True
 
 
 def _write_cache(
@@ -196,7 +215,26 @@ def _write_cache(
     )
     cache_file = _cache_root() / f"{key}{ext}"
     cache_file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    shutil.copy(output_file, cache_file)
+    # Issue #283: write to a sibling temp file, then atomically publish it.
+    # A concurrent reader either sees the previous complete entry or none at
+    # all -- never a truncated/zero-byte file mid-copy.
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f"{cache_file.name}.tmp.", dir=str(cache_file.parent)
+    )
+    tmp_file = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as tmp_handle:
+            with output_file.open("rb") as src_handle:
+                shutil.copyfileobj(src_handle, tmp_handle)
+            tmp_handle.flush()
+            os.fsync(tmp_handle.fileno())
+        os.replace(tmp_file, cache_file)
+    except BaseException:
+        try:
+            tmp_file.unlink()
+        except OSError:
+            pass
+        raise
     _cache_logger.debug(f"Cache miss: wrote {cache_file}")
 
 
