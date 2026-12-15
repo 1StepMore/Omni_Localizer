@@ -54,6 +54,14 @@ class TestCLIEntryPoint:
         assert result.exit_code == 0
         assert "ol version" in result.stdout
 
+    def test_version_subcommand(self):
+        """ol version shows the same version string as --version (#266)."""
+        from ol_cli import app
+        flag = runner.invoke(app, ["--version"])
+        subcommand = runner.invoke(app, ["version"])
+        assert subcommand.exit_code == 0
+        assert subcommand.stdout == flag.stdout
+
     def test_translate_md_help(self):
         """ol translate-md --help works."""
         from ol_cli import app

@@ -135,6 +135,7 @@ from cli.translation_status import translation_status  # noqa: E402,F401
 from cli.ping import ping  # noqa: E402,F401
 from cli.verify_terms import verify_terms  # noqa: E402,F401
 from cli.profile_doc import profile_doc  # noqa: E402,F401
+from cli.version import version  # noqa: E402,F401
 
 # ---------------------------------------------------------------------------
 # Register CLI commands with typer app
@@ -160,6 +161,7 @@ app.command()(translation_status)
 app.command()(ping)
 app.command()(verify_terms)
 app.command()(profile_doc)
+app.command()(version)
 
 
 # ---------------------------------------------------------------------------
