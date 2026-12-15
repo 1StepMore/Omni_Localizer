@@ -276,6 +276,32 @@ def _read_untranslated_units(output_file: Path) -> int:
     return int(match.group(1)) if match else 0
 
 
+def _ensure_output_not_empty(output_file: Path, input_path: Path) -> None:
+    """Fail closed when the pipeline produced an empty output (Issue #283).
+
+    An empty (or whitespace-only) file is not a translation: caching it would
+    make the next run serve it back as a successful cache hit. Raising here
+    keeps the cache clean and makes the CLI exit non-zero instead of
+    reporting success for an empty artifact.
+    """
+    try:
+        content = Path(output_file).read_text(encoding="utf-8")
+    except OSError:
+        content = ""
+    if content.strip():
+        return
+    typer.echo(
+        f"ERROR: translation of {input_path.name} produced an empty output "
+        f"- failing (fail-closed); the cache was not written.",
+        err=True,
+    )
+    logger.error(
+        f"translate_md: empty output for {input_path.name} - failing "
+        f"(fail-closed), cache not written"
+    )
+    raise typer.Exit(code=ExitCode.PIPELINE_ERROR)
+
+
 @dataclass
 class _UnitTranslationResult:
     """Pure-data result of translating a single trans-unit.
@@ -1370,6 +1396,7 @@ def translate_md(
                 _cache_hit = False
         if _cache_hit:
             cached_output = output_path / input_path.name
+            _ensure_output_not_empty(cached_output, input_path)
             _forward_images_json(input_path, images_json, output_path)
             _cached_untranslated = _read_untranslated_units(cached_output)
             if json_output:
@@ -1427,6 +1454,10 @@ def translate_md(
             )
 
         # A6: cache the produced output so the next run is a cache hit.
+        # Issue #283: an empty output is not a translation -- fail closed
+        # (non-zero exit, no cache write) instead of reporting success.
+        _ensure_output_not_empty(Path(output_file), input_path)
+
         # Issue #132: never cache a run that produced untranslated units —
         # the output carries source fallback, and caching it would make the
         # degradation sticky (a later run would serve it as a cache hit).
