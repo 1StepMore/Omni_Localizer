@@ -120,6 +120,16 @@ class TokenPositionTracker:
                 writer.write('---')
                 writer.ensure_blank_line()
 
+            elif token_type == 'html_block':
+                # HTML blocks (comments included) are structural, not
+                # translated. Keep them as their own block: without the
+                # blank line two adjacent comments merge and the next
+                # paragraph is glued to the comment (OL#284).
+                content = getattr(token, 'content', '') or ''
+                if content:
+                    writer.write(content)
+                writer.ensure_blank_line()
+
             elif token_type in ('bullet_list_open', 'ordered_list_open'):
                 ordered = token_type == 'ordered_list_open'
                 start = 1

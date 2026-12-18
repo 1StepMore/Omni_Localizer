@@ -15,6 +15,12 @@ IMAGE_PATTERN = re.compile(r'!\[([^\]]*)\]\(([^\)]+)\)')
 HTML_BLOCK_PATTERN = re.compile(
     r'<([a-zA-Z][a-zA-Z0-9]*)[^>]*>[\s\S]*?</\1>|<([a-zA-Z][a-zA-Z0-9]*)[^>]*/>'
 )
+# OL#284: an HTML comment is markup, never prose. Left unprotected it reaches
+# the LLM (inline comments inside a paragraph) and the en→zh punctuation pass
+# (every ``<!-- ... -->``), turning ``<!-- chapter: c1.xhtml -->`` into
+# ``<！-- chapter： c1。xhtml -->``. Shielded as ``[OL:HTMLC:NNNN]`` and
+# restored byte-identical; the punctuation pass protects it separately.
+HTML_COMMENT_PATTERN = re.compile(r'<!--[\s\S]*?-->')
 AUTOLINK_PATTERN = re.compile(r'<((https?|ftp|mailto):[^\s<>]+)>')
 
 # OL#286: machine tokens (timecodes, version numbers, IPv4 addresses and
@@ -64,7 +70,6 @@ IMAGE_REF_RE = re.compile(r'!\[([^\]]*)\]\(([^)]+)\)')
 # OL#282: fragments that carry no natural language. Used by the MD unit
 # dispatch (skip the LLM call) and by Gate 5 (SOURCE_COPY cannot fire on a
 # unit that had nothing to translate).
-_HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.DOTALL)
 _HTML_TAG_RE = re.compile(r'<[^>]+>')
 _HTML_ENTITY_RE = re.compile(r'&(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);')
 _REF_IMAGE_PATTERN = re.compile(r'!\[[^\]]*\]\[[^\]]*\]')
@@ -91,7 +96,7 @@ def is_untranslatable_markup(text: str) -> bool:
     """
     stripped = text
     for pattern in (
-        _HTML_COMMENT_RE,
+        HTML_COMMENT_PATTERN,
         PLACEHOLDER_PATTERN,
         _OL_XTAG_PLACEHOLDER_RE,
         _HTML_TAG_RE,
@@ -115,6 +120,7 @@ _KEY_TO_TYPE = {
     'link': 'LINK',
     'image': 'IMG',
     'html_block': 'HTML',
+    'html_comment': 'HTMLC',
     'autolink': 'AUTOLINK',
     'token': 'TOKEN',
 }
@@ -223,7 +229,19 @@ def shield_markdown(md_text: str) -> tuple[str, dict[str, str]]:
         shield_map[key] = match.group(0)
         text = text[:match.start()] + marker + text[match.end():]
 
-    # 7. Autolinks
+    # 7. HTML comments (OL#284) -- after code/links/images/HTML blocks, so a
+    # comment inside them is already part of the outer span, and before
+    # autolinks/machine tokens, which may sit inside a comment. When spans
+    # nest either way, unshield restores them in dependency order.
+    for match in reversed(list(HTML_COMMENT_PATTERN.finditer(text))):
+        idx = counters['html_comment']
+        counters['html_comment'] += 1
+        key = f"html_comment_{idx:04d}"
+        marker = _make_marker('HTMLC', idx)
+        shield_map[key] = match.group(0)
+        text = text[:match.start()] + marker + text[match.end():]
+
+    # 8. Autolinks
     for match in reversed(list(AUTOLINK_PATTERN.finditer(text))):
         idx = counters['autolink']
         counters['autolink'] += 1
@@ -232,8 +250,8 @@ def shield_markdown(md_text: str) -> tuple[str, dict[str, str]]:
         shield_map[key] = match.group(0)
         text = text[:match.start()] + marker + text[match.end():]
 
-    # 8. Machine tokens (OL#286) -- after inline code / links / images /
-    # HTML / autolinks so already-shielded spans are never touched.
+    # 9. Machine tokens (OL#286) -- after inline code / links / images /
+    # HTML / comments / autolinks so already-shielded spans are never touched.
     text, counters['token'] = shield_machine_tokens(
         text, shield_map, counters['token'],
     )
@@ -345,17 +363,25 @@ def unshield_markdown(
     in ``shield_map``: a dropped or duplicated marker raises instead of
     degrading to the append-at-end path. The MD unit pipeline opts in;
     direct/legacy callers keep the E2E-78 contract.
+
+    Markers may be nested inside one another (a link inside an HTML comment,
+    a comment inside an HTML block): restoring the outer span reveals the
+    inner marker, so entries are restored over repeated passes until none
+    progress. Only entries that never surface are reported missing.
     """
     import logging
     log = logging.getLogger("ol_md.shield")
     result = translated_text
+    pending = dict(shield_map)
     missing: list[tuple[str, str]] = []
-    for key, original_content in shield_map.items():
-        marker = _key_to_marker(key)
-        count = result.count(marker)
-        if count == 0:
-            missing.append((key, original_content))
-        else:
+    while pending:
+        progressed = False
+        for key in list(pending):
+            original_content = pending[key]
+            marker = _key_to_marker(key)
+            count = result.count(marker)
+            if count == 0:
+                continue
             # Replace only the first occurrence; strip any extras the LLM
             # may have duplicated.  str.replace(marker, original_content)
             # replaces ALL occurrences, which duplicates image refs when
@@ -373,6 +399,11 @@ def unshield_markdown(
                     "replaced first, removed %d extra(s)",
                     marker, count, count - 1,
                 )
+            del pending[key]
+            progressed = True
+        if not progressed:
+            missing = list(pending.items())
+            break
     if missing:
         if strict:
             raise ShieldIntegrityError(
