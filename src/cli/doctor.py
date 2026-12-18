@@ -3,8 +3,9 @@
 Companion to `ol init`: after bootstrapping config/local.yaml, run
 `ol doctor` to verify the file exists, parses, loads through the
 schema, has >=2 models per role, and every configured role has at
-least one model whose ${ENV_VAR} refs all resolve. Any FAIL prints a
-hint to run `ol init` and exits 1.
+least one model whose ${ENV_VAR} refs all resolve. A FAIL of the config
+checks (exists / parses / loads) prints a hint to run `ol init`; an
+env-only FAIL names the variables to export instead. Any FAIL exits 1.
 """
 from __future__ import annotations
 
@@ -216,7 +217,16 @@ def doctor(
         if results["load_config_succeeds"]:
             for detail in starved_refs:
                 typer.echo(f"  env: {detail}", err=True)
-        hint_init_suggestion()
+        # Only a broken config warrants "run ol init".  An env-only FAIL has
+        # already printed `fix: export …`, and the init hint next to it reads
+        # as "config/local.yaml is missing" (OL#293).
+        config_broken = not (
+            results["config_file_exists"]
+            and results["yaml_parses"]
+            and results["load_config_succeeds"]
+        )
+        if config_broken:
+            hint_init_suggestion()
         raise typer.Exit(code=ExitCode.PIPELINE_ERROR)
 
     raise typer.Exit(code=ExitCode.SUCCESS)

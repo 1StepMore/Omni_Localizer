@@ -65,6 +65,9 @@ def test_doctor_names_the_variable_to_set(
     assert "[FAIL] env vars resolve" in result.output
     assert "fix: export OL_DOCTOR_TEST_UNSET=<value>" in result.output
     assert "ol init --non-interactive" in result.output
+    # OL#293: config is valid here, so the "generate a valid config" hint
+    # must not fire (only the env vars are unresolved).
+    assert "Hint: run 'ol init' to generate a valid config/local.yaml" not in result.output
 
 
 def test_doctor_passes_when_the_variable_is_set(

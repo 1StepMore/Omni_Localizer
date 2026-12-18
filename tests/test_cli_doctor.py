@@ -29,6 +29,10 @@ ENV = {"OMNI_TEST_FAKE_LLM": "1"}
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config" / "default.yaml"
 
+# The "your config is broken" hint (stderr). Must NOT appear when only the
+# env vars are unresolved and the config itself is valid (OL#293).
+INIT_HINT = "Hint: run 'ol init' to generate a valid config/local.yaml"
+
 # Human-readable checklist names (must match src/cli/doctor.py display).
 CHECK_NAMES = (
     "config file exists",
@@ -128,6 +132,19 @@ def test_doctor_fail_one_model_role(tmp_path):
     )
     assert "[FAIL]" in result.output
     assert "run 'ol init'" in result.output
+    assert INIT_HINT in result.output
+
+
+def test_doctor_fail_missing_config_file_keeps_init_hint(tmp_path):
+    """A missing config is a config problem → the `ol init` hint stays."""
+    missing = tmp_path / "does-not-exist.yaml"
+
+    result = runner.invoke(app, ["doctor", "--config", str(missing)], env=ENV)
+    assert result.exit_code == ExitCode.PIPELINE_ERROR, (
+        f"exit={result.exit_code}, out={result.output!r}"
+    )
+    assert "[FAIL] config file exists" in result.output
+    assert INIT_HINT in result.output
 
 
 def _unset_all_pool_env(monkeypatch, cfg):
@@ -161,6 +178,12 @@ def test_doctor_fail_missing_env_var(tmp_path, monkeypatch):
     )
     assert "[FAIL]" in result.output
     assert "env vars resolve" in result.output
+    # OL#293: config is valid, only env refs are unset → no "run ol init"
+    # line (it reads as "config/local.yaml is missing"); the actionable
+    # fix/hint lines are still there.
+    assert INIT_HINT not in result.output
+    assert "fix: export" in result.output
+    assert "ol init --non-interactive" in result.output
 
 
 def test_doctor_pass_single_provider_key(tmp_path, monkeypatch):
