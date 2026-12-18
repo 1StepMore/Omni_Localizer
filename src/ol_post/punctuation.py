@@ -26,7 +26,7 @@ post-processing punctuation pass. Fence-aware logic now lives in
 """
 import re
 
-from ol_md.shield import TIMECODE_PATTERN
+from ol_md.shield import HTML_COMMENT_PATTERN, TIMECODE_PATTERN
 
 # ── Chinese → English mappings ──────────────────────────────────────────────
 # Chinese punctuation characters to replace
@@ -70,6 +70,10 @@ _FENCE_RE = re.compile(r"```[\w]*\n[\s\S]*?```")
 # LLM must not be re-mangled by this post-pass (Issue #5 precedent).
 _PROTECTED_RE = re.compile(
     r"(?:"
+    # OL#284: HTML comments are markup -- ``<!-- a: b.c -->`` must not become
+    # ``<！-- a： b。c -->``. Reuses the shield's own pattern.
+    + HTML_COMMENT_PATTERN.pattern
+    + r"|"
     r"[\w.+-]+@[\w.-]+\.\w{2,}"                           # email
     r"|"
     r"https?://[^\s<>\"'()]+"                              # URL
