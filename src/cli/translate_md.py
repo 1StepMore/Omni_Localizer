@@ -832,8 +832,9 @@ async def _translate_md_async(
     if untranslated_count > 0:
         output_content += (
             f"\n\n<!-- OL_WARN: UNTRANSLATED_UNITS — {untranslated_count} of "
-            f"{total_units} unit(s) were returned untranslated (LLM call failed "
-            f"or was rate-limited); those units carry the source text verbatim -->\n"
+            f"{total_units} unit(s) were returned untranslated (LLM call failed, "
+            f"was rate-limited, or echoed the source); those units carry the "
+            f"source text verbatim -->\n"
         )
 
     output_file = output_path / input_path.name
@@ -917,14 +918,38 @@ async def _translate_md_units_concurrent(
     unshields and reassembles the markdown document.
     """
     from ol_md.extractor import extract_and_shield_md_units
+    from ol_md.shield import is_untranslatable_markup
+
     units = extract_and_shield_md_units(md_text)
 
-    results = await _translate_units_concurrent(
-        units, pool, judge, retry_mgr,
-        src_lang, tgt_lang, sem, MDRepairPipeline(),
-        glossary=glossary,
-        styleguide=styleguide,
-    )
+    # OL#282: a unit whose content is pure markup (an image-only line, an
+    # HTML comment, ...) has nothing to translate. It must stay in
+    # ``units`` because rebuild() pairs units with inline tokens
+    # positionally, but it must not reach the LLM: the model can only echo
+    # the markers back, and #189 then counts that echo as an untranslated
+    # unit and fail-closes (deletes) the whole document.
+    translatable_units = [
+        unit for unit in units if not is_untranslatable_markup(unit.source_text)
+    ]
+
+    if translatable_units:
+        translated_results = await _translate_units_concurrent(
+            translatable_units, pool, judge, retry_mgr,
+            src_lang, tgt_lang, sem, MDRepairPipeline(),
+            glossary=glossary,
+            styleguide=styleguide,
+        )
+    else:
+        translated_results = []
+    results_by_id = {result.unit_id: result for result in translated_results}
+    results = [
+        results_by_id[unit.unit_id]
+        if unit.unit_id in results_by_id
+        else _UnitTranslationResult(
+            unit_id=unit.unit_id, translated=unit.source_text,
+        )
+        for unit in units
+    ]
 
     from ol_md.shield import ShieldIntegrityError
 
@@ -982,7 +1007,9 @@ async def _translate_md_units_concurrent(
     rebuilt = _MdText(tracker.rebuild(tokens, units))
     rebuilt.untranslated_units = sum(1 for r in results if r.untranslated)
     rebuilt.untranslated_unit_ids = [r.unit_id for r in results if r.untranslated]
-    rebuilt.total_units = len(units)
+    # Count only units that actually needed translation; markup-only units
+    # are passthrough and would otherwise inflate the denominator (OL#282).
+    rebuilt.total_units = len(translatable_units)
     return rebuilt
 
 

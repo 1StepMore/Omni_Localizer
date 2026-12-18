@@ -61,6 +61,52 @@ PLACEHOLDER_PATTERN = re.compile(r'\[OL:([A-Z_]+):(\d{4})\]')
 # Image ref scanner for the post-unshield integrity self-check (#244 F3).
 IMAGE_REF_RE = re.compile(r'!\[([^\]]*)\]\(([^)]+)\)')
 
+# OL#282: fragments that carry no natural language. Used by the MD unit
+# dispatch (skip the LLM call) and by Gate 5 (SOURCE_COPY cannot fire on a
+# unit that had nothing to translate).
+_HTML_COMMENT_RE = re.compile(r'<!--.*?-->', re.DOTALL)
+_HTML_TAG_RE = re.compile(r'<[^>]+>')
+_HTML_ENTITY_RE = re.compile(r'&(?:[a-zA-Z]+|#\d+|#x[0-9a-fA-F]+);')
+_REF_IMAGE_PATTERN = re.compile(r'!\[[^\]]*\]\[[^\]]*\]')
+_LINK_REF_DEFINITION_RE = re.compile(r'^\s*\[[^\]]+\]:\s*\S+.*$', re.MULTILINE)
+_BARE_URL_RE = re.compile(r'(?:https?|ftp)://\S+|www\.\S+|mailto:\S+')
+_OL_XTAG_PLACEHOLDER_RE = re.compile(
+    r'\{\{_OL_[A-Z]+_[A-Za-z0-9_]+_\}\}|\{\{OLXTAG(?:bx|ex|x)\d+\}\}'
+)
+
+
+def is_untranslatable_markup(text: str) -> bool:
+    """Whether ``text`` is only markup, with no natural language to translate.
+
+    A markdown paragraph that is just an image line shields down to
+    ``[OL:IMG:NNNN]`` markers. Sent to the LLM it can only be echoed back,
+    which the #189 SOURCE_COPY gate then counts as an untranslated unit and
+    fail-closes the whole document (OL#282). HTML comments, bare URLs,
+    horizontal rules and similar structural fragments have the same shape.
+
+    Everything that is markup is stripped -- OL shield markers, markdown
+    images/links, HTML tags and entities, reference definitions, bare URLs,
+    inline code and math -- and the remainder is checked for at least one
+    letter. Digits and punctuation alone are not translatable either.
+    """
+    stripped = text
+    for pattern in (
+        _HTML_COMMENT_RE,
+        PLACEHOLDER_PATTERN,
+        _OL_XTAG_PLACEHOLDER_RE,
+        _HTML_TAG_RE,
+        _HTML_ENTITY_RE,
+        _LINK_REF_DEFINITION_RE,
+        IMAGE_PATTERN,
+        _REF_IMAGE_PATTERN,
+        LINK_PATTERN,
+        _BARE_URL_RE,
+        INLINE_CODE_PATTERN,
+        MATH_PATTERN,
+    ):
+        stripped = pattern.sub(' ', stripped)
+    return not any(ch.isalpha() for ch in stripped)
+
 # Map from shield_map key prefix to marker type name
 _KEY_TO_TYPE = {
     'code': 'CODE',
