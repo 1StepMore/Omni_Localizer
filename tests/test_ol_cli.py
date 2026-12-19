@@ -18,7 +18,7 @@ class TestCLICommandLoading:
         assert app is not None
 
     def test_version_constant(self):
-        assert __version__ == "0.7.1"
+        assert __version__ == "0.7.2"
 
 
 class TestVersionFlag:

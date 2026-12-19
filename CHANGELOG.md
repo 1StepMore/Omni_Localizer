@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.2] — 2026-12-11
+
 ### Added
 
 - **OL#195 — `config/local.example.yaml`, the on-repo model-pool template** (`config/local.example.yaml`): the pool's single source of truth (`config/local.yaml`) is gitignored (`.gitignore:66`) and had no committed example, so a new machine could only copy another machine's file — two owner machines ran completely different pools (spark-x2.6 P1 at seconds per call vs AMD P1 at 50–58s + 429s) and validation conclusions stopped being reproducible. The template ships four roles × 2 tiers (the `LLMPoolConfig` hard minimum for translation/judging/restoration, profiling kept homogeneous), P1 `spark-x2.6` with `extra_body: {enable_thinking: false}`, P2 a cross-vendor placeholder (`${FALLBACK_API_KEY}` + `example.com` endpoint placeholder), all `api_key`s as `${ENV}` references, and the hard-won semantic comments (per-role ≥2 tiers is a hard constraint; `requests_per_minute` is the simple-shuffle routing weight, not a cap; the backup tier's weight 1 ≈ 5% of daily traffic with real failover done by priority stepping; spark-x2.6 is a thinking model — without `enable_thinking: false` content comes back empty with `finish_reason=length`; priority 2 must be a DIFFERENT vendor's credentials since same-origin keys only survive transient 429/5xx, not content-policy refusals; reasoning models like deepseek need `max_tokens ≥ 8192` or thinking eats the budget). The `.gitignore` `config/local.*.yaml` glob gained a `!config/local.example.yaml` negation so the template stays tracked.
@@ -16,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **OL#195 — an env var set to the empty string is now treated as unusable, same as unset** (`src/ol_config/schema.py:_check_env_vars`, `src/ol_pool/router.py:_unresolved_env_vars`): the router's partition filter previously compared `os.environ.get(name) is None`, so a var present-but-empty survived the filter and its empty `api_key` was sent to the provider as-is — 401 / `api key not found` with no startup hint (the failure shape behind two owner machines silently running different pools). The falsy-get now matches `cli.doctor._unresolved_refs` and `cli._shared.precheck_api_keys`, which always treated `""` as absent: the empty-key tier is skipped at pool load with a warning naming the variable (never its value), and a role left with no usable tier raises `ModelPoolInitError` listing the names. Regression tests in `tests/test_router_fixes.py::TestEmptyEnvVarResolution`.
+
+### Fixed
+
+- **OL#276 — the mcp 2.x migration (#246) is now actually released**: the published 0.7.1 predates #246, so `omni-localizer==0.7.1` under `mcp>=2` fails at `import ol_mcp.tools` with `AttributeError: 'Server' object has no attribute 'list_tools'` (its METADATA still declares `mcp<2.0.0,>=1.0.0`, while main's `pyproject.toml` declares `mcp>=2.0.0,<3.0.0`). 0.7.2 ships #246 and the commits after it, letting OL coexist with `omni-pre-processor>=0.10` and `omni-re-formatter>=0.5`, both of which require `mcp>=2`.
 
 ## [0.7.1] — 2026-10-18
 
