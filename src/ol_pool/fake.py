@@ -10,7 +10,32 @@ is satisfied.
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+# OL#299: a line that carries nothing but shield placeholders (e.g. the
+# ``[OL:CUE:NNNN]`` index/timecode markers of a subtitle unit) has no
+# natural language to translate. The fake echo must leave it untouched,
+# otherwise unshield restores the original cue indices into the wrong
+# positions and the cue-integrity check reports CUE_COUNT_MISMATCH.
+# Kept local instead of importing ``ol_md.shield.PLACEHOLDER_PATTERN`` to
+# avoid a pool -> md dependency; the type charset also covers ``CODE_i``.
+_PLACEHOLDER_LINE_RE = re.compile(r"^\s*(?:\[OL:[A-Za-z_]+:\d{4}\]\s*)+$")
+
+
+def _echo_with_prefix(source: str, target_lang: str) -> str:
+    """Echo ``source`` with ``[target_lang]`` on the first translatable line.
+
+    Placeholder-only lines and blank lines are skipped so the prefix lands
+    on the first line that actually carries text (OL#299). When every line
+    is blank or a placeholder the source is returned unchanged.
+    """
+    lines = source.split("\n")
+    for index, line in enumerate(lines):
+        if line.strip() and not _PLACEHOLDER_LINE_RE.match(line):
+            lines[index] = f"[{target_lang}] {line}"
+            break
+    return "\n".join(lines)
 
 
 class _FakeModelPool:
@@ -41,7 +66,7 @@ class _FakeModelPool:
         **kwargs: Any,
     ) -> str:
         self._call_count += 1
-        return f"[{target_lang}] {source}"
+        return _echo_with_prefix(source, target_lang)
 
     async def judge(
         self,
