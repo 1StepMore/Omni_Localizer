@@ -12,7 +12,7 @@
 | docs/API.md | 466 |
 | docs/ARCHITECTURE.md | 393 |
 | docs/MCP-CONNECTION-TEMPLATE.md | 642 |
-| docs/TROUBLESHOOTING.md | 479 |
+| docs/TROUBLESHOOTING.md | 511 |
 | docs/TUTORIAL.md | 282 |
 | docs/adr/0001-doc-inventory-gate.md | 50 |
 | docs/adr/README.md | 18 |

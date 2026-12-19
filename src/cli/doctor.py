@@ -3,8 +3,9 @@
 Companion to `ol init`: after bootstrapping config/local.yaml, run
 `ol doctor` to verify the file exists, parses, loads through the
 schema, has >=2 models per role, and every configured role has at
-least one model whose ${ENV_VAR} refs all resolve. Any FAIL prints a
-hint to run `ol init` and exits 1.
+least one model whose ${ENV_VAR} refs all resolve. A FAIL of the config
+checks (exists / parses / loads) prints a hint to run `ol init`; an
+env-only FAIL names the variables to export instead. Any FAIL exits 1.
 """
 from __future__ import annotations
 
@@ -39,14 +40,30 @@ _JSON_KEYS: tuple[str, ...] = (
     "env_vars_resolve",
 )
 
-_ENV_VAR_RE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
+_ENV_VAR_RE = re.compile(r"\$\{([^}]+)\}")
+
+# Roles whose entries can starve a role, and the fields that may carry ${VAR}.
+_POOL_ROLES: tuple[str, ...] = ("translation", "judging", "restoration", "profiling")
+_ENV_FIELDS: tuple[str, ...] = ("model", "api_key", "base_url")
 
 
-def _unresolved_refs(model) -> list[str]:
-    """Names of ${VAR} refs in a model's model/api_key/base_url that are unset."""
+def _raw_pool(raw_config) -> dict:
+    """The raw YAML ``llm_pool`` mapping, or {} for any malformed shape."""
+    if not isinstance(raw_config, dict):
+        return {}
+    pool = raw_config.get("llm_pool")
+    return pool if isinstance(pool, dict) else {}
+
+
+def _unresolved_refs(entry) -> list[str]:
+    """Names of ${VAR} refs in one pool entry that os.environ cannot resolve.
+
+    Accepts a raw YAML mapping (the authoritative source, OL#243) or a
+    loaded model object (kept for callers/tests that pass one).
+    """
     missing: list[str] = []
-    for field in ("model", "api_key", "base_url"):
-        value = getattr(model, field, None)
+    for field in _ENV_FIELDS:
+        value = entry.get(field) if isinstance(entry, dict) else getattr(entry, field, None)
         if not isinstance(value, str):
             continue
         for var in _ENV_VAR_RE.findall(value):
@@ -55,23 +72,25 @@ def _unresolved_refs(model) -> list[str]:
     return missing
 
 
-def _all_unresolved_refs(config) -> list[str]:
+def _all_unresolved_refs(raw_config) -> list[str]:
     """Every unset ``${VAR}`` reference across all configured models, in order.
 
     Used by the doctor's failure output so the reader gets variable *names*
     (never values) plus one copy-pasteable ``export`` line.
     """
     missing: list[str] = []
-    pool = config.llm_pool
-    for role in ("translation", "judging", "restoration"):
-        for model in getattr(pool, role, []) or []:
-            for var in _unresolved_refs(model):
+    pool = _raw_pool(raw_config)
+    for role in _POOL_ROLES:
+        for entry in pool.get(role) or []:
+            if not isinstance(entry, dict):
+                continue
+            for var in _unresolved_refs(entry):
                 if var not in missing:
                     missing.append(var)
     return missing
 
 
-def _missing_env_refs(config) -> list[str]:
+def _missing_env_refs(raw_config) -> list[str]:
     """Return the decorated refs of models that starve a role.
 
     Mirrors ``router.partition_usable_models`` + the ``ModelPool``
@@ -82,23 +101,28 @@ def _missing_env_refs(config) -> list[str]:
     one provider key is enough), and a role with no configured models
     cannot starve. Starved roles alone are reported; unset fallbacks in
     otherwise-usable roles are not.
+
+    Judged on the RAW YAML entries (OL#243): ``load_config`` may already
+    have expanded or stripped ``${VAR}``, so a loaded model object can no
+    longer tell an unset variable from a literal value.
     """
     starved: set[str] = set()
-    pool = config.llm_pool
-    for role in ("translation", "judging", "restoration", "profiling"):
-        models = list(getattr(pool, role, []) or [])
-        if not models:
+    pool = _raw_pool(raw_config)
+    for role in _POOL_ROLES:
+        entries = [e for e in (pool.get(role) or []) if isinstance(e, dict)]
+        if not entries:
             continue
-        if any(not _unresolved_refs(m) for m in models):
+        if any(not _unresolved_refs(entry) for entry in entries):
             continue
-        for model in models:
-            for field in ("model", "api_key", "base_url"):
-                value = getattr(model, field, None)
+        for entry in entries:
+            model_name = entry.get("model", "?")
+            for field in _ENV_FIELDS:
+                value = entry.get(field)
                 if not isinstance(value, str):
                     continue
                 for var in _ENV_VAR_RE.findall(value):
                     if not os.environ.get(var):
-                        starved.add(f"{role}/{model.model}/{field}:${{{var}}}")
+                        starved.add(f"{role}/{model_name}/{field}:${{{var}}}")
     return sorted(starved)
 
 
@@ -122,11 +146,13 @@ def doctor(
     # 1. config file exists
     results["config_file_exists"] = target.is_file()
 
-    # 2. YAML parses
+    # 2. YAML parses (keep the raw mapping: check 5 must judge the ${VAR}
+    #    refs as written, not what load_config made of them)
+    raw_config = None
     if results["config_file_exists"]:
         try:
             with open(target, encoding="utf-8") as f:
-                yaml.safe_load(f)
+                raw_config = yaml.safe_load(f)
             results["yaml_parses"] = True
         except Exception as exc:
             # Deliberate swallow: reported via results["yaml_parses"]; logged for auditability.
@@ -154,14 +180,16 @@ def doctor(
 
     # 5. every configured role has >=1 usable model (all its ${VAR} refs
     # resolve) — the router's real fail-closed rule, not "every var set".
+    starved_refs: list[str] = []
     if results["load_config_succeeds"]:
-        results["env_vars_resolve"] = not _missing_env_refs(config)
+        starved_refs = _missing_env_refs(raw_config)
+        results["env_vars_resolve"] = not starved_refs
 
     ok = all(results.values())
 
     unresolved: list[str] = []
     if results["load_config_succeeds"] and not results["env_vars_resolve"]:
-        unresolved = _all_unresolved_refs(config)
+        unresolved = _all_unresolved_refs(raw_config)
 
     if json_output:
         typer.echo(json.dumps(
@@ -187,9 +215,18 @@ def doctor(
 
     if not ok:
         if results["load_config_succeeds"]:
-            for detail in _missing_env_refs(config):
+            for detail in starved_refs:
                 typer.echo(f"  env: {detail}", err=True)
-        hint_init_suggestion()
+        # Only a broken config warrants "run ol init".  An env-only FAIL has
+        # already printed `fix: export …`, and the init hint next to it reads
+        # as "config/local.yaml is missing" (OL#293).
+        config_broken = not (
+            results["config_file_exists"]
+            and results["yaml_parses"]
+            and results["load_config_succeeds"]
+        )
+        if config_broken:
+            hint_init_suggestion()
         raise typer.Exit(code=ExitCode.PIPELINE_ERROR)
 
     raise typer.Exit(code=ExitCode.SUCCESS)

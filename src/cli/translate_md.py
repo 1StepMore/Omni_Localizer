@@ -276,6 +276,32 @@ def _read_untranslated_units(output_file: Path) -> int:
     return int(match.group(1)) if match else 0
 
 
+def _ensure_output_not_empty(output_file: Path, input_path: Path) -> None:
+    """Fail closed when the pipeline produced an empty output (Issue #283).
+
+    An empty (or whitespace-only) file is not a translation: caching it would
+    make the next run serve it back as a successful cache hit. Raising here
+    keeps the cache clean and makes the CLI exit non-zero instead of
+    reporting success for an empty artifact.
+    """
+    try:
+        content = Path(output_file).read_text(encoding="utf-8")
+    except OSError:
+        content = ""
+    if content.strip():
+        return
+    typer.echo(
+        f"ERROR: translation of {input_path.name} produced an empty output "
+        f"- failing (fail-closed); the cache was not written.",
+        err=True,
+    )
+    logger.error(
+        f"translate_md: empty output for {input_path.name} - failing "
+        f"(fail-closed), cache not written"
+    )
+    raise typer.Exit(code=ExitCode.PIPELINE_ERROR)
+
+
 @dataclass
 class _UnitTranslationResult:
     """Pure-data result of translating a single trans-unit.
@@ -346,6 +372,19 @@ async def _translate_one_unit(
     attempts = 0
     status = "ok"
     error_msg: str | None = None
+
+    # OL#286: a shielded machine token must reach the model as its
+    # [OL:TOKEN:NNNN] marker. If an upstream layer ever hands us the restored
+    # original instead, the LLM sees a raw timecode and "translates" it to
+    # full-width punctuation -- the exact bug this shield exists to prevent.
+    # Cheap invariant, loud log (never silently ship the unshielded token).
+    _token_keys = [k for k in unit.shield_map if k.startswith("token_")]
+    if _token_keys and "[OL:TOKEN:" not in unit.source_text:
+        logger.warning(
+            f"Unit {unit.unit_id}: shield_map carries {len(_token_keys)} "
+            "machine token(s) but source_text has no [OL:TOKEN:NNNN] marker; "
+            "the model would receive the raw token"
+        )
 
     try:
         async with sem:
@@ -793,8 +832,9 @@ async def _translate_md_async(
     if untranslated_count > 0:
         output_content += (
             f"\n\n<!-- OL_WARN: UNTRANSLATED_UNITS — {untranslated_count} of "
-            f"{total_units} unit(s) were returned untranslated (LLM call failed "
-            f"or was rate-limited); those units carry the source text verbatim -->\n"
+            f"{total_units} unit(s) were returned untranslated (LLM call failed, "
+            f"was rate-limited, or echoed the source); those units carry the "
+            f"source text verbatim -->\n"
         )
 
     output_file = output_path / input_path.name
@@ -878,21 +918,73 @@ async def _translate_md_units_concurrent(
     unshields and reassembles the markdown document.
     """
     from ol_md.extractor import extract_and_shield_md_units
+    from ol_md.shield import is_untranslatable_markup
+
     units = extract_and_shield_md_units(md_text)
 
-    results = await _translate_units_concurrent(
-        units, pool, judge, retry_mgr,
-        src_lang, tgt_lang, sem, MDRepairPipeline(),
-        glossary=glossary,
-        styleguide=styleguide,
-    )
+    # OL#282: a unit whose content is pure markup (an image-only line, an
+    # HTML comment, ...) has nothing to translate. It must stay in
+    # ``units`` because rebuild() pairs units with inline tokens
+    # positionally, but it must not reach the LLM: the model can only echo
+    # the markers back, and #189 then counts that echo as an untranslated
+    # unit and fail-closes (deletes) the whole document.
+    translatable_units = [
+        unit for unit in units if not is_untranslatable_markup(unit.source_text)
+    ]
+
+    if translatable_units:
+        translated_results = await _translate_units_concurrent(
+            translatable_units, pool, judge, retry_mgr,
+            src_lang, tgt_lang, sem, MDRepairPipeline(),
+            glossary=glossary,
+            styleguide=styleguide,
+        )
+    else:
+        translated_results = []
+    results_by_id = {result.unit_id: result for result in translated_results}
+    results = [
+        results_by_id[unit.unit_id]
+        if unit.unit_id in results_by_id
+        else _UnitTranslationResult(
+            unit_id=unit.unit_id, translated=unit.source_text,
+        )
+        for unit in units
+    ]
+
+    from ol_md.shield import ShieldIntegrityError
 
     for i, result in enumerate(results):
         if result.status not in ("ok", "transport_error"):
             logger.warning(
                 f"Unit {units[i].unit_id} status={result.status}: {result.error}"
             )
-        unshielded = unshield_markdown(result.translated, units[i].shield_map)
+        try:
+            unshielded = unshield_markdown(
+                result.translated, units[i].shield_map, strict=True,
+            )
+        except ShieldIntegrityError as exc:
+            # OL#286/#288: a dropped/duplicated shield marker is corruption,
+            # not a translation. Fail closed to the restored source for this
+            # unit, and mark it untranslated so the #189 fail-closed gate
+            # cannot mistake the degraded output for a successful run.
+            _kind = "machine-token" if "token" in str(exc) else "shield"
+            logger.warning(
+                f"Unit {units[i].unit_id} {_kind} integrity failed "
+                f"({exc}); keeping source text"
+            )
+            unshielded = unshield_markdown(
+                units[i].source_text, units[i].shield_map,
+            )
+            result.untranslated = True
+            _integrity = (
+                "OL_WARN: MACHINE_TOKEN_INTEGRITY"
+                if _kind == "machine-token"
+                else "OL_WARN: SHIELD_INTEGRITY"
+            )
+            result.warning = (
+                f"{result.warning}; {_integrity}"
+                if result.warning else _integrity
+            )
         units[i].target_text = unshielded
 
     if polish and units:
@@ -915,7 +1007,9 @@ async def _translate_md_units_concurrent(
     rebuilt = _MdText(tracker.rebuild(tokens, units))
     rebuilt.untranslated_units = sum(1 for r in results if r.untranslated)
     rebuilt.untranslated_unit_ids = [r.unit_id for r in results if r.untranslated]
-    rebuilt.total_units = len(units)
+    # Count only units that actually needed translation; markup-only units
+    # are passthrough and would otherwise inflate the denominator (OL#282).
+    rebuilt.total_units = len(translatable_units)
     return rebuilt
 
 
@@ -1329,6 +1423,7 @@ def translate_md(
                 _cache_hit = False
         if _cache_hit:
             cached_output = output_path / input_path.name
+            _ensure_output_not_empty(cached_output, input_path)
             _forward_images_json(input_path, images_json, output_path)
             _cached_untranslated = _read_untranslated_units(cached_output)
             if json_output:
@@ -1386,6 +1481,10 @@ def translate_md(
             )
 
         # A6: cache the produced output so the next run is a cache hit.
+        # Issue #283: an empty output is not a translation -- fail closed
+        # (non-zero exit, no cache write) instead of reporting success.
+        _ensure_output_not_empty(Path(output_file), input_path)
+
         # Issue #132: never cache a run that produced untranslated units —
         # the output carries source fallback, and caching it would make the
         # degradation sticky (a later run would serve it as a cache hit).

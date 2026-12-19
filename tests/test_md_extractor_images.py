@@ -112,11 +112,14 @@ class TestImagesSurviveRebuild:
 
 
 class TestNoOverShielding:
-    def test_plain_link_is_not_shielded(self):
+    def test_plain_link_is_shielded_by_the_shared_rules(self):
         units = extract_and_shield_md_units("See [the docs](https://example.com/a_b).\n")
 
-        assert [u.shield_map for u in units] == [{}]
-        assert "See [the docs](https://example.com/a_b)." in units[0].source_text
+        assert list(units[0].shield_map) == ["link_0000"]
+        assert units[0].shield_map["link_0000"] == (
+            "[the docs](https://example.com/a_b)"
+        )
+        assert "[OL:LINK:0000]" in units[0].source_text
 
     def test_link_round_trips_unchanged(self):
         source = "See [the docs](https://example.com/a_b).\n"
@@ -126,7 +129,7 @@ class TestNoOverShielding:
     def test_link_with_exclamation_is_not_treated_as_an_image(self):
         units = extract_and_shield_md_units("Wow! [the docs](https://example.com).\n")
 
-        assert [u.shield_map for u in units] == [{}]
+        assert list(units[0].shield_map) == ["link_0000"]
 
     def test_table_row_text_is_unchanged(self):
         source = "| a | b |\n| --- | --- |\n| c | d |\n"

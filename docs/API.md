@@ -8,7 +8,7 @@ This document is the canonical reference for every command and tool exposed by *
 
 ## 1. CLI — `ol` / `python -m ol_cli`
 
-The CLI is a `typer` application in `src/ol_cli.py` with a single Typer `app` and twenty-one sub-commands. The console script is registered in `pyproject.toml` as `ol = "ol_cli:main_entry"`.
+The CLI is a `typer` application in `src/ol_cli.py` with a single Typer `app` and twenty-two sub-commands. The console script is registered in `pyproject.toml` as `ol = "ol_cli:main_entry"`.
 
 Common help:
 
@@ -21,7 +21,7 @@ Global options:
 
 | Flag | Effect |
 |---|---|
-| `--version` | Print `ol version <__version__>` and exit. Implemented in `src/ol_cli.py`. |
+| `--version` / `version` | Print `ol version <__version__>` and exit. Both `ol --version` and the `ol version` subcommand work. Implemented in `src/ol_cli.py` and `src/cli/version.py`. |
 
 ### 1.1 `ol translate-md`
 

@@ -19,6 +19,7 @@ import re
 from typing import Any
 
 from ol_post.punctuation import normalize_to_english
+from ol_md.shield import is_untranslatable_markup
 
 _logger = logging.getLogger(__name__)
 
@@ -603,6 +604,11 @@ def check_source_copy(
     symbols, whitespace-only) — these should remain unchanged across
     translation and are not meaningful copy-echo signals.
 
+    Also skips markup-only strings (image lines, HTML comments, bare URLs,
+    OL shield markers) via :func:`ol_md.shield.is_untranslatable_markup`
+    (OL#282): there is no natural language to translate, so an unchanged
+    target is correct output, not a skipped translation.
+
     Also skips the warning when ``src_lang`` is known and the source text
     contains no character of that language's script (OL#142). OPP emits
     English structural headings (``Images``, ``Table of Contents``) inside
@@ -621,6 +627,8 @@ def check_source_copy(
         List of ``OL_WARN: SOURCE_COPY`` strings (empty if the canonical
         forms differ or the text contains no translatable content).
     """
+    if is_untranslatable_markup(source):
+        return []
     if _canonical_for_copy_check(source) == _canonical_for_copy_check(target):
         # Skip pure numeric/symbolic content — numbers and symbols should
         # remain unchanged across translation; flagging them is noise.
