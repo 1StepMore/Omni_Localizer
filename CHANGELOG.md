@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] — 2026-12-19
+
+### Changed
+
+- **OL#281 — `mcp>=2.0.0,<3.0.0` is now a base dependency of `omni-localizer`** (`pyproject.toml`): 0.7.2 shipped the mcp 2.x `ol_mcp` but declared `mcp>=2` only under the optional `[mcp]` extra, so a consumer that installed bare `omni-localizer` (e.g. AutoMedia's `[omni]` extra) could resolve `mcp` 1.x and crash at import (`TypeError: Server.__init__() got an unexpected keyword argument 'on_list_tools'`). The extra is kept (now empty) so `omni-localizer[mcp]` callers keep working.
+
+### Fixed
+
+- **OL#299 — the `OMNI_TEST_FAKE_LLM` echo no longer corrupts shield-placeholder lines** (`src/ol_pool/fake.py`): `_FakeModelPool.translate()` prefixed the whole source with `[zh] `, which also rewrote a leading `[OL:CUE:NNNN]` line; after unshielding, the SRT index line became `[zh] 1` and `cue_integrity_warning()` failed the unit as `CUE_COUNT_MISMATCH` (29 false-red CLI matrix cells in e2e-test-suite#507). The prefix now lands on the first non-empty, non-placeholder line only; placeholder lines pass through untouched.
+
 ## [Unreleased]
 
 ## [0.7.2] — 2026-12-11
