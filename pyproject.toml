@@ -1,6 +1,6 @@
 [project]
 name = "omni-localizer"
-version = "0.7.2"
+version = "0.7.3"
 description = "AI-native localization pipeline with automated quality control"
 readme = "README.md"
 license = {text = "MIT"}
@@ -37,6 +37,7 @@ dependencies = [
     "opentelemetry-api>=1.20.0",
     "opentelemetry-sdk>=1.20.0",
     "sacrebleu>=2.0",
+    "mcp>=2.0.0,<3.0.0",
 ]
 
 [project.optional-dependencies]
@@ -46,9 +47,8 @@ ml = [
     "yake>=0.5.0",
     "jieba>=0.42",
 ]
-mcp = [
-    "mcp>=2.0.0,<3.0.0",
-]
+# OL#281: mcp>=2 is a base dependency now; empty extra kept for `[mcp]` callers.
+mcp = []
 docx = [
     "python-docx>=0.8",
 ]
