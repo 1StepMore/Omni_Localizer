@@ -1,5 +1,8 @@
 """Config loader tests for Omni-Localizer."""
 
+import os
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -143,3 +146,62 @@ class TestConfigLoader:
         """Test that nonexistent file raises FileNotFoundError."""
         with pytest.raises(FileNotFoundError):
             load_config("config/nonexistent.yaml")
+
+
+class TestEnvFileEncoding:
+    """OL#304: .env files must be decoded as UTF-8, not the platform locale."""
+
+    @staticmethod
+    def _cp936_read_text(real_read_text, target, calls):
+        """Path.read_text stand-in that behaves like Windows cp936 for target."""
+        def _read_text(self, *args, **kwargs):
+            if self == target:
+                calls.append(kwargs)
+                if not args and "encoding" not in kwargs:
+                    raise UnicodeDecodeError(
+                        "gbk", b"\x8e", 0, 1, "illegal multibyte sequence"
+                    )
+            return real_read_text(self, *args, **kwargs)
+        return _read_text
+
+    def test_load_env_file_decodes_utf8(self, tmp_path, monkeypatch):
+        """loader._load_env_file must not crash on non-GBK bytes (OL#304)."""
+        import ol_config.loader as loader_mod
+
+        env_file = tmp_path / ".env"
+        env_file.write_text("# 注释 — dash\nOL304_LOADER=1\n", encoding="utf-8")
+        # The loader resolves .env as Path(__file__).parent.parent.parent.
+        monkeypatch.setattr(
+            loader_mod, "__file__", str(tmp_path / "src" / "ol_config" / "loader.py")
+        )
+        calls: list[dict] = []
+        monkeypatch.setattr(
+            Path, "read_text",
+            self._cp936_read_text(Path.read_text, env_file, calls),
+        )
+        monkeypatch.delenv("OL304_LOADER", raising=False)
+        try:
+            loader_mod._load_env_file()
+            assert os.environ.get("OL304_LOADER") == "1"
+            assert calls and calls[0].get("encoding") == "utf-8"
+        finally:
+            os.environ.pop("OL304_LOADER", None)
+
+    def test_load_dotenv_decodes_utf8(self, tmp_path, monkeypatch):
+        """cli.translate_md._load_dotenv must not drop .env on non-GBK bytes (OL#304)."""
+        from cli.translate_md import _load_dotenv
+
+        env_file = tmp_path / ".env"
+        env_file.write_text("# 注释 — dash\nOL304_DOTENV=1\n", encoding="utf-8")
+        calls: list[dict] = []
+        monkeypatch.setattr(
+            Path, "read_text",
+            self._cp936_read_text(Path.read_text, env_file, calls),
+        )
+        monkeypatch.delenv("OL304_DOTENV", raising=False)
+        try:
+            _load_dotenv(env_file)
+            assert os.environ.get("OL304_DOTENV") == "1"
+            assert calls and calls[0].get("encoding") == "utf-8"
+        finally:
+            os.environ.pop("OL304_DOTENV", None)

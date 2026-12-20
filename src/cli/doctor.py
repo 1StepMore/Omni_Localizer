@@ -165,7 +165,9 @@ def doctor(
         try:
             config, _ = load_config(str(target))
             results["load_config_succeeds"] = True
-        except (FileNotFoundError, ValueError, SecurityError):
+        except (FileNotFoundError, ValueError, SecurityError) as exc:
+            # Deliberate swallow: reported via results["load_config_succeeds"]; logged for auditability.
+            logger.debug("doctor: load_config failed: %s", exc)
             results["load_config_succeeds"] = False
 
     # 4. per-role model count >= 2 (translation/judging/restoration)
