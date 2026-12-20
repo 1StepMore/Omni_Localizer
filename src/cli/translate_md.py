@@ -219,7 +219,7 @@ def _load_env_for_cli() -> None:
 def _load_dotenv(env_path: Path) -> None:
     """Parse and export .env file without blocking on missing keys."""
     try:
-        content = env_path.read_text()
+        content = env_path.read_text(encoding="utf-8", errors="replace")
         for line in content.splitlines():
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
