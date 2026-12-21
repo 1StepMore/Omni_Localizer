@@ -29,6 +29,8 @@ from cli.frontmatter import (
     _inject_xliff_header,
 )
 from cli.translate_md import (
+    _SOURCE_COPY_MAX_ATTEMPTS,
+    _SOURCE_COPY_RETRY_INSTRUCTION,
     _UnitTranslationResult,
     _apply_glossary_max_terms,
     _apply_post_translate_restoration,
@@ -50,10 +52,14 @@ from cli._shared import (
 )
 from ol_config.resolver import resolve_config_path
 from ol_logging.core import get_logger
-from ol_lqa.quality_gates import run_quality_gates
+from ol_lqa.quality_gates import check_source_copy, run_quality_gates
 from ol_xliff.pipeline import XLIFFRepairPipeline
 
 logger = get_logger("cli")
+
+# OL#306: base delay before a SOURCE_COPY retry, mirroring the MD channel's
+# 1.5s / 3s backoff. Kept as a module constant so tests can zero it out.
+_SOURCE_COPY_RETRY_BASE_DELAY = 1.5
 
 
 class _XliffText(str):
@@ -135,6 +141,9 @@ async def _translate_xliff_pipelined(
     first_pass_results: list[Any] = [None] * n
     first_pass_translate_excs: list[BaseException | None] = [None] * n
     first_pass_judge_excs: list[BaseException | None] = [None] * n
+    # OL#306: translate calls actually made per unit (first call + SOURCE_COPY
+    # retries).
+    first_pass_calls: list[int] = [1] * n
 
     # Progress tracking (shared across concurrent unit_pipeline tasks).
     _fp_count = [0]
@@ -150,6 +159,60 @@ async def _translate_xliff_pipelined(
             for h in logger.handlers:
                 h.flush()
 
+    async def _translate_with_source_copy_retry(
+        text: str, context: str | None,
+    ) -> tuple[str, int]:
+        """Translate ``text``, retrying when the LLM echoes the source.
+
+        Mirrors the MD channel's #189 handling: re-ask with a non-zero
+        temperature (the router only reads/writes its cache at temperature
+        0.0, so this bypasses it) and a harder retranslation instruction.
+
+        Returns ``(translation, calls)`` where ``calls`` is the number of
+        translate calls actually made for this unit.
+        """
+        async with sem:
+            translation = await pool.translate(
+                text, src_lang, tgt_lang,
+                context=context, glossary=glossary,
+            )
+        calls = 1
+        copy_warnings = check_source_copy(text, translation, src_lang)
+        while copy_warnings and calls < _SOURCE_COPY_MAX_ATTEMPTS:
+            logger.warning(
+                f"XLIFF unit returned the source text unchanged "
+                f"(SOURCE_COPY, attempt {calls}/{_SOURCE_COPY_MAX_ATTEMPTS}); "
+                f"retranslating with a cache-bypassing temperature"
+            )
+            await asyncio.sleep(
+                _SOURCE_COPY_RETRY_BASE_DELAY * 2 ** (calls - 1)
+            )
+            calls += 1
+            try:
+                async with sem:
+                    retried = await pool.translate(
+                        text, src_lang, tgt_lang,
+                        context=context, glossary=glossary,
+                        temperature=0.2 + 0.1 * (calls - 2),
+                        extra_instruction=_SOURCE_COPY_RETRY_INSTRUCTION,
+                    )
+            except Exception as retry_err:  # expected — keep last output
+                logger.warning(
+                    f"XLIFF source-copy retry raised "
+                    f"{type(retry_err).__name__}; keeping the last output"
+                )
+                break
+            if isinstance(retried, str) and retried.strip():
+                translation = retried
+                copy_warnings = check_source_copy(text, translation, src_lang)
+            else:
+                logger.warning(
+                    "XLIFF source-copy retry returned empty output; "
+                    "keeping the last output"
+                )
+                break
+        return translation, calls
+
     async def unit_pipeline(idx: int, unit: TranslationUnit) -> None:
         """Translate then judge, both for one unit. Translate holds ``sem``;
         judge runs WITHOUT the sem so it can overlap with the next unit's
@@ -163,16 +226,17 @@ async def _translate_xliff_pipelined(
                 style_guide=styleguide,
             )
         try:
-            async with sem:
-                first_pass_translations[idx] = await pool.translate(
-                    unit.source_text, src_lang, tgt_lang,
-                    context=styleguide_context, glossary=glossary,
-                )
-                logger.info(
-                    f"XLIFF translate: unit={unit.unit_id} "
-                    f"src={unit.source_text[:50]!r} "
-                    f"tgt={first_pass_translations[idx][:50]!r}"
-                )
+            (
+                first_pass_translations[idx],
+                first_pass_calls[idx],
+            ) = await _translate_with_source_copy_retry(
+                unit.source_text, styleguide_context,
+            )
+            logger.info(
+                f"XLIFF translate: unit={unit.unit_id} "
+                f"src={unit.source_text[:50]!r} "
+                f"tgt={first_pass_translations[idx][:50]!r}"
+            )
         except Exception as exc:  # expected — store exception, continue pipeline
             first_pass_translate_excs[idx] = exc
             async with _fp_lock:
@@ -223,6 +287,7 @@ async def _translate_xliff_pipelined(
     # end (not while other units are still translating)."
     retry_translations: list[str | None] = [None] * n
     retry_results: list[Any] = [None] * n
+    retry_calls: list[int] = [0] * n
 
     if needs_retry:
         _rt_count = [0]
@@ -240,11 +305,12 @@ async def _translate_xliff_pipelined(
                     style_guide=styleguide,
                 )
             try:
-                async with sem:
-                    retry_translations[idx] = await pool.translate(
-                        units[idx].source_text, src_lang, tgt_lang,
-                        context=retry_styleguide_ctx, glossary=glossary,
-                    )
+                (
+                    retry_translations[idx],
+                    retry_calls[idx],
+                ) = await _translate_with_source_copy_retry(
+                    units[idx].source_text, retry_styleguide_ctx,
+                )
             except Exception as exc:  # expected — retry translate failed, skip
                 return
             try:
@@ -264,6 +330,10 @@ async def _translate_xliff_pipelined(
     # === Phase 5: build final results with repair and warnings ===
     final: list[_UnitTranslationResult] = []
     for i, unit in enumerate(units):
+        untranslated = False
+        # Number of translate calls behind the output we keep. 0 disables the
+        # SOURCE_COPY check (nothing was translated for this unit).
+        copy_calls = 0
         if first_pass_translate_excs[i] is not None:
             exc = first_pass_translate_excs[i]
             warning = (
@@ -287,24 +357,28 @@ async def _translate_xliff_pipelined(
             # Same binding requirement as the branch above.
             final_translation = first_pass_translations[i] or unit.source_text
             status = "ok"
-            attempts = 1
+            attempts = first_pass_calls[i]
+            copy_calls = first_pass_calls[i]
             error_msg = None
         else:
             first_translation = first_pass_translations[i]
             final_translation = first_translation
-            attempts = 1
+            attempts = first_pass_calls[i]
+            copy_calls = first_pass_calls[i]
             warning = None
             if i in needs_retry and retry_results[i] is not None:
-                # A retry translate was actually issued — bump attempts
-                # to reflect the call count, regardless of whether the
-                # retry produced a better score.
-                attempts = 2
                 first_score = first_pass_results[i].judge_overall_score
                 retry_score = retry_results[i].judge_overall_score
                 if retry_score > first_score:
                     final_translation = retry_translations[i]
+                    copy_calls = retry_calls[i]
                 if retry_score < threshold:
                     warning = "OL_WARN: Low_Score"
+            if i in needs_retry and retry_translations[i] is not None:
+                # A retry translate was actually issued — bump attempts to
+                # reflect the call count, regardless of whether the retry
+                # produced a better score or its judge failed.
+                attempts += retry_calls[i]
             status = "ok"
             error_msg = None
 
@@ -319,6 +393,24 @@ async def _translate_xliff_pipelined(
             repaired = final_translation
             repair_warnings = []
 
+        # OL#306: SOURCE_COPY check+retry already ran around each pool call;
+        # if the kept output still echoes the source, fail closed like MD.
+        if copy_calls:
+            copy_warnings = check_source_copy(
+                unit.source_text, repaired, src_lang,
+            )
+            if copy_warnings:
+                untranslated = True
+                copy_note = copy_warnings[0].replace(
+                    "SOURCE_COPY",
+                    f"SOURCE_COPY after {copy_calls} attempt(s)",
+                    1,
+                )
+                if warning is None:
+                    warning = copy_note
+                elif "SOURCE_COPY" not in warning:
+                    warning = f"{warning}; {copy_note}"
+
         final.append(_UnitTranslationResult(
             unit_id=unit.unit_id,
             translated=repaired,
@@ -328,6 +420,7 @@ async def _translate_xliff_pipelined(
             latency_ms=0.0,
             status=status,
             error=error_msg,
+            untranslated=untranslated,
         ))
 
     return final
