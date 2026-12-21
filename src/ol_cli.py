@@ -139,29 +139,35 @@ from cli.version import version  # noqa: E402,F401
 
 # ---------------------------------------------------------------------------
 # Register CLI commands with typer app
+#
+# B3 (#311): the default surface is thin. Only the translate entry points and
+# the MCP-diagnostic commands stay visible in `ol --help`; every other command
+# remains registered and callable (existing scripts/tests keep working) but is
+# hidden (Click's `hidden=True`). Keep this list in sync with the B3 contract.
 # ---------------------------------------------------------------------------
 app.command(help="Translate a Markdown file (input MD -> translated MD in the output directory).")(translate_md)
 app.command(help="Translate an XLIFF file (writes <target> elements to the output file).")(translate_xliff)
 app.command(help="Translate every document in a directory (batch MD/XLIFF -> output directory).")(translate_batch)
 app.command(help="Extract OL warning markers from an MD or XLIFF file as structured entries.")(extract_warnings)
 app.command()(capabilities)
-app.command()(shield_md)
-app.command()(unshield_md)
-app.command()(extract_terms)
-app.command()(add_tm_entries)
-app.command()(disambiguate)
-app.command()(generate_report)
-app.command()(inspect_config)
-app.command()(init)
 app.command()(doctor)
-app.command()(judge_text)
-app.command()(load_glossary)
-app.command()(search_tm)
-app.command()(translation_status)
 app.command()(ping)
-app.command()(verify_terms)
-app.command()(profile_doc)
+app.command()(inspect_config)
 app.command()(version)
+# Hidden from `ol --help` (still registered/callable) — B3 thin surface.
+app.command(hidden=True)(shield_md)
+app.command(hidden=True)(unshield_md)
+app.command(hidden=True)(extract_terms)
+app.command(hidden=True)(add_tm_entries)
+app.command(hidden=True)(disambiguate)
+app.command(hidden=True)(generate_report)
+app.command(hidden=True)(init)
+app.command(hidden=True)(judge_text)
+app.command(hidden=True)(load_glossary)
+app.command(hidden=True)(search_tm)
+app.command(hidden=True)(translation_status)
+app.command(hidden=True)(verify_terms)
+app.command(hidden=True)(profile_doc)
 
 
 # ---------------------------------------------------------------------------

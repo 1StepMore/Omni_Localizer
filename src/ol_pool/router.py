@@ -139,61 +139,25 @@ os.environ.setdefault("DISABLE_LITELLM_TELEMETRY", "True")
 os.environ.setdefault("LITELLM_TELEMETRY", "False")
 
 
-class _StubLitellmError(Exception):
-    """Base stub for litellm exception classes when OMNI_TEST_FAKE_LLM=1."""
-
-
-class _StubTimeout(_StubLitellmError):
-    pass
-
-
-class _StubAuthenticationError(_StubLitellmError):
-    pass
-
-
-class _StubRateLimitError(_StubLitellmError):
-    pass
-
-
-class _StubRouterRateLimitError(_StubLitellmError):
-    pass
-
-
-class _StubAPIConnectionError(_StubLitellmError):
-    pass
-
-
-class _StubInternalServerError(_StubLitellmError):
-    pass
-
-
-class _StubServiceUnavailableError(_StubLitellmError):
-    pass
-
-
-# OL#223: litellm is LAZY. Importing it at module top level made the MCP
-# server pay a ~50s litellm import before it could even answer
-# `initialize`/`ping`/`get_capabilities` (import chain
-# ol_mcp.tools -> ol_mcp.judge -> ol_pool.router -> litellm). Instead, the
-# names in _LAZY_LITELLM_NAMES are materialized on first attribute access
-# through the module-level __getattr__ (PEP 562) below: LOAD_GLOBAL misses
-# inside this module's functions (e.g. `except Timeout as e:`) and
-# `from ol_pool.router import X` in other modules both route through
-# __getattr__, so every existing module-level NAME REFERENCE keeps working
-# unchanged — it just imports litellm on first touch.
-_LAZY_LITELLM_NAMES = frozenset({
-    "litellm",
-    "APIConnectionError",
-    "AuthenticationError",
-    "InternalServerError",
-    "RateLimitError",
-    "ServiceUnavailableError",
-    "Timeout",
-    "RouterRateLimitError",
-    "Router",
-})
-
-_litellm_ready = False
+# OL#223: litellm stays LAZY. The FAKE_LLM stubs and the lazy binding now live
+# in ol_pool/_litellm_stubs.py (B3 / #312); they are re-exported here so every
+# existing patch point (`ol_pool.router.Router`, `ol_pool.router.litellm`,
+# `_Stub*`) and the PEP 562 `__getattr__` behaviour are unchanged.
+from ol_pool._litellm_stubs import (  # noqa: E402,F401
+    LAZY_LITELLM_NAMES as _LAZY_LITELLM_NAMES,
+    MISSING as _MISSING,
+    _StubAPIConnectionError,
+    _StubAuthenticationError,
+    _StubInternalServerError,
+    _StubLitellmError,
+    _StubRateLimitError,
+    _StubRouterRateLimitError,
+    _StubServiceUnavailableError,
+    _StubTimeout,
+    bind_stub_names as _bind_stub_names_impl,
+    ensure_litellm as _ensure_litellm_impl,
+    resolve_lazy_name as _resolve_lazy_name,
+)
 
 #: Static-only declarations: the names in _LAZY_LITELLM_NAMES are materialized
 #: lazily by __getattr__ (real mode) or by _bind_stub_names() (fake mode), so
@@ -212,81 +176,18 @@ if TYPE_CHECKING:  # pragma: no cover
     )
     from litellm.types.router import RouterRateLimitError
 
-#: Sentinel for "name not bound yet" (a plain ``None`` is a legitimate stub
-#: value, so ``globals().get(name)`` alone cannot tell them apart).
-_MISSING: Any = object()
+_litellm_ready = False
 
 
 def _bind_stub_names() -> None:
-    """Bind the FAKE_LLM stub classes into the module globals. Idempotent.
-
-    Shared by the import-time fake branch and by :func:`_ensure_litellm` so
-    the names are always resolvable no matter when the fake mode was turned
-    on (Omni_Localizer#225).
-    """
-    globals().update({
-        "AuthenticationError": _StubAuthenticationError,
-        "RateLimitError": _StubRateLimitError,
-        "Timeout": _StubTimeout,
-        "RouterRateLimitError": _StubRouterRateLimitError,
-        "APIConnectionError": _StubAPIConnectionError,
-        "InternalServerError": _StubInternalServerError,
-        "ServiceUnavailableError": _StubServiceUnavailableError,
-        "Router": None,
-        # Direct-call seam for intra-role 429 failover (_direct_acompletion).
-        # Tests replace this module attribute with a fake exposing acompletion().
-        "litellm": None,
-    })
+    """Bind the FAKE_LLM stub classes into this module's globals. Idempotent."""
+    _bind_stub_names_impl(globals())
 
 
 def _ensure_litellm() -> None:
-    """Import litellm on first use (OL#223 lazy loading). Idempotent.
-
-    In FAKE_LLM mode the stub classes are bound into the module globals and
-    this never imports litellm — the binding has to happen HERE (not only in
-    the import-time branch below) because the module may have been imported
-    in real mode and only later run under ``OMNI_TEST_FAKE_LLM=1``
-    (Omni_Localizer#225: ``__getattr__`` then hit ``KeyError`` because
-    nothing ever put the names into ``globals()``).
-    In real mode this performs the import that used to sit at module top
-    level, including ``litellm.disable_model_name_normalization = True`` —
-    which MUST run before Router init so litellm does not lowercase model
-    names (e.g. "openai/MiniMax-M2.7" stays uppercase so MiniMax API
-    accepts it).
-    """
+    """Import litellm on first use (OL#223 lazy loading). Idempotent."""
     global _litellm_ready
-    if _litellm_ready:
-        return
-    if os.environ.get("OMNI_TEST_FAKE_LLM") == "1":
-        _bind_stub_names()
-        _litellm_ready = True
-        return
-    import litellm  # noqa: PLC0415
-    from litellm.exceptions import (  # noqa: PLC0415
-        APIConnectionError,
-        AuthenticationError,
-        InternalServerError,
-        RateLimitError,
-        ServiceUnavailableError,
-        Timeout,
-    )
-    from litellm.types.router import RouterRateLimitError  # noqa: PLC0415
-    # Must be set before Router init — prevents litellm from lowercasing model names
-    # (e.g. "openai/MiniMax-M2.7" stays uppercase so MiniMax API accepts it)
-    litellm.disable_model_name_normalization = True
-    from litellm import Router  # noqa: PLC0415
-    globals().update({
-        "litellm": litellm,
-        "APIConnectionError": APIConnectionError,
-        "AuthenticationError": AuthenticationError,
-        "InternalServerError": InternalServerError,
-        "RateLimitError": RateLimitError,
-        "ServiceUnavailableError": ServiceUnavailableError,
-        "Timeout": Timeout,
-        "RouterRateLimitError": RouterRateLimitError,
-        "Router": Router,
-    })
-    _litellm_ready = True
+    _litellm_ready = _ensure_litellm_impl(globals(), _litellm_ready)
 
 
 if os.environ.get("OMNI_TEST_FAKE_LLM") == "1":
@@ -302,21 +203,7 @@ else:
     # _LAZY_LITELLM_NAMES is already a real module attribute, so
     # __getattr__ is never consulted for them (the stubs keep winning).
     def __getattr__(name: str) -> Any:
-        if name in _LAZY_LITELLM_NAMES:
-            _ensure_litellm()
-            bound = globals().get(name, _MISSING)
-            if bound is _MISSING:
-                # Late-bound namespace (Omni_Localizer#225): never raise
-                # KeyError out of a module __getattr__ — fall back to the
-                # stub binding, then give up as AttributeError.
-                _bind_stub_names()
-                bound = globals().get(name, _MISSING)
-            if bound is _MISSING:
-                raise AttributeError(
-                    f"module {__name__!r} has no attribute {name!r}"
-                )
-            return bound
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        return _resolve_lazy_name(name, globals(), _ensure_litellm)
 
 from ol_config.loader import load_config
 from ol_config.schema import LLMModelConfig, LLMPoolConfig, RateLimitBackoffConfig
