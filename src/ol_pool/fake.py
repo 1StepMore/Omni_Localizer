@@ -22,19 +22,59 @@ from typing import Any
 # avoid a pool -> md dependency; the type charset also covers ``CODE_i``.
 _PLACEHOLDER_LINE_RE = re.compile(r"^\s*(?:\[OL:[A-Za-z_]+:\d{4}\]\s*)+$")
 
+# OL#308: a Markdown table separator row (``|---|---|`` or ``| :--- | ---: |``)
+# carries no text; prefixing it would corrupt the table alignment.
+_SEPARATOR_CELL_RE = re.compile(r"^:?-+:?$")
+
+
+def _is_table_row(line: str) -> bool:
+    return line.lstrip().startswith("|")
+
+
+def _is_table_separator(line: str) -> bool:
+    cells = line.strip().strip("|").split("|")
+    return bool(cells) and all(
+        _SEPARATOR_CELL_RE.match(cell.strip()) for cell in cells
+    )
+
+
+def _prefix_first_cell(line: str, prefix: str) -> str:
+    """Insert ``prefix`` inside the first cell, after the leading ``|``.
+
+    ``| Alpha Cell | Beta Cell |`` becomes
+    ``| [zh] Alpha Cell | Beta Cell |``: the row keeps its leading pipe and
+    column count, so downstream table parsing still sees a valid row.
+    """
+    return re.sub(
+        r"^(\s*\|)(\s*)",
+        lambda match: f"{match.group(1)}{match.group(2)}{prefix} ",
+        line,
+        count=1,
+    )
+
 
 def _echo_with_prefix(source: str, target_lang: str) -> str:
     """Echo ``source`` with ``[target_lang]`` on the first translatable line.
 
-    Placeholder-only lines and blank lines are skipped so the prefix lands
-    on the first line that actually carries text (OL#299). When every line
-    is blank or a placeholder the source is returned unchanged.
+    Blank and placeholder-only lines are skipped so the prefix lands on the
+    first line that actually carries text (OL#299). A Markdown table row
+    gets the prefix on its first cell instead of before the leading ``|``
+    (which would break table parsing), and separator rows are left alone
+    (OL#308). When every line is blank or a placeholder the source is
+    returned unchanged.
     """
+    prefix = f"[{target_lang}]"
     lines = source.split("\n")
     for index, line in enumerate(lines):
-        if line.strip() and not _PLACEHOLDER_LINE_RE.match(line):
-            lines[index] = f"[{target_lang}] {line}"
-            break
+        if not line.strip() or _PLACEHOLDER_LINE_RE.match(line):
+            continue
+        if _is_table_row(line):
+            if _is_table_separator(line):
+                continue
+            lines[index] = _prefix_first_cell(line, prefix)
+        else:
+            lines[index] = f"{prefix} {line}"
+        break
     return "\n".join(lines)
 
 
