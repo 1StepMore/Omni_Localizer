@@ -152,3 +152,45 @@ class TestScorerCliWiring:
         assert any(
             "comet" in record.getMessage().lower() for record in caplog.records
         ), f"expected a clear comet-unavailable warning, got: {caplog.records}"
+
+
+def _default_config(tmp_path: Path) -> Path:
+    """Config with LQA left at its default (opt-in) value."""
+    cfg = {
+        "project_id": "test-default-no-self-eval",
+        "source_lang": "en",
+        "target_lang": "zh",
+        "llm_pool": _MINIMAL_POOL,
+        "max_md_concurrent": 1,
+    }
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.dump(cfg), encoding="utf-8")
+    return path
+
+
+class TestDefaultPathHasNoLlmSelfEval:
+    """B3 #310 freeze: the default translate path never constructs LLM self-eval.
+
+    The deterministic gates + terminology verifier are the frozen default
+    surface. Judge / ensemble / scorer / COMET stay importable and opt-in
+    (``enable_lqa`` / ``--scorer``), but a default invocation must not even
+    instantiate them.
+    """
+
+    def test_default_translate_does_not_construct_judge_or_scorers(self, tmp_path: Path):
+        input_md = tmp_path / "input.md"
+        input_md.write_text("# Hello\n\nSame text here.\n", encoding="utf-8")
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+
+        with patch("ol_lqa.judge.JudgeService") as judge_cls, \
+             patch("ol_lqa.judge.EnsembleJudge") as ensemble_cls, \
+             patch("ol_lqa.scorer.ScorerService") as scorer_cls, \
+             patch("ol_lqa.comet.COMETService") as comet_cls:
+            result = _invoke(input_md, out_dir, _default_config(tmp_path))
+
+        assert result.exit_code == 0, f"CLI failed: {result.output}"
+        judge_cls.assert_not_called()
+        ensemble_cls.assert_not_called()
+        scorer_cls.assert_not_called()
+        comet_cls.assert_not_called()

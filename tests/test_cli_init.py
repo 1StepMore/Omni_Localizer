@@ -58,11 +58,19 @@ def test_init_refuses_overwrite_without_force(tmp_path):
     assert cfg.read_text(encoding="utf-8") == original
 
 
-def test_init_in_help():
-    """Scenario 3: `init` is registered and shows in `ol --help`."""
-    result = runner.invoke(app, ["--help"], env=ENV)
+def test_init_registered_but_hidden_from_default_help():
+    """Scenario 3 (B3 #311): `init` stays callable but is off the thin surface."""
+    import typer.main
+
+    from ol_cli import app as cli_app
+
+    group = typer.main.get_command(cli_app)
+    assert "init" in group.commands
+    assert group.commands["init"].hidden is True
+
+    result = runner.invoke(cli_app, ["init", "--help"], env=ENV)
     assert result.exit_code == 0
-    assert "init" in result.output
+    assert "--non-interactive" in result.output
 
 
 def test_default_enable_lqa_matches_init_template(tmp_path):
