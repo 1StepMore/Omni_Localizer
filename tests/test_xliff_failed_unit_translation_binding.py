@@ -108,6 +108,10 @@ class TestFailedUnitTranslationBinding:
                 f"{r.unit_id!r}: missing TRANSLATION_FAILED warning, "
                 f"got {r.warning!r}"
             )
+            # Issue #315: all-untranslated is what makes the CLI fail closed.
+            assert r.untranslated is True, (
+                f"{r.unit_id!r}: transport_error must count as untranslated"
+            )
 
     @pytest.mark.asyncio
     async def test_failed_unit_does_not_inherit_sibling_translation(self):
@@ -142,6 +146,39 @@ class TestFailedUnitTranslationBinding:
         assert by_id["u0"].translated == "OUT:src0", (
             "u0's own translation must be untouched"
         )
+
+    @pytest.mark.asyncio
+    async def test_transport_error_unit_counts_as_untranslated(self):
+        """Issue #315: a first-pass translate exception falls back to source,
+        so it must be counted as untranslated (not silently reported as 0)."""
+        from ol_cli import _translate_xliff_pipelined
+
+        units = [
+            _make_unit("u0", "src0"),
+            _make_unit("u1", "src1"),
+            _make_unit("u2", "src2"),
+        ]
+        pool = _pool(
+            {"src0": "OUT:src0", "src2": "OUT:src2"},
+            failing={"src1"},
+        )
+
+        results = await _translate_xliff_pipelined(
+            units, pool, _judge_returning_high(), _retry_mgr(), "en", "zh",
+            sem=asyncio.Semaphore(2),
+        )
+
+        untranslated_units = sum(1 for r in results if r.untranslated)
+        assert untranslated_units == 1, (
+            f"expected exactly the failed unit to be untranslated, got "
+            f"{untranslated_units}: "
+            f"{[(r.unit_id, r.status, r.untranslated) for r in results]}"
+        )
+        by_id = {r.unit_id: r for r in results}
+        assert by_id["u1"].status == "transport_error"
+        assert by_id["u1"].untranslated is True
+        assert by_id["u0"].untranslated is False
+        assert by_id["u2"].untranslated is False
 
     @pytest.mark.asyncio
     async def test_judge_failure_also_binds_its_own_translation(self):

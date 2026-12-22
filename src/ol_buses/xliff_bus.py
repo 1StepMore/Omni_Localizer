@@ -187,6 +187,7 @@ def write_target_back(
     ctx: TranslationContext,
     output_path: str,
     warnings_per_unit: dict[str, list[str]] | None = None,
+    target_lang: str | None = None,
 ) -> None:
     """Write translated content back to XLIFF format.
 
@@ -198,6 +199,10 @@ def write_target_back(
             sibling of the unit's ``<target>`` (i.e., as a direct child of
             ``<trans-unit>``, not nested inside ``<target>``). When omitted,
             falls back to ``ctx.warnings_per_unit`` if present.
+        target_lang: Declared target language. When it is space-delimited
+            (anything but CJK), a missing space is inserted between adjacent
+            restored inline runs (Issue #314). ``None`` keeps the previous
+            byte-for-byte behaviour.
 
     """
     if warnings_per_unit is None:
@@ -253,12 +258,15 @@ def write_target_back(
             re.DOTALL,
         )
 
-        from ol_buses.xliff_shield import restore_tags
+        from ol_buses.xliff_shield import ensure_inline_run_spacing, restore_tags
         restored_target = (
             restore_tags(unit.target_text, unit.shield_map)
             if unit.shield_map
             else unit.target_text
         )
+        # Issue #314: runs are translated independently; add the word
+        # separators a space-delimited target language needs.
+        restored_target = ensure_inline_run_spacing(restored_target, target_lang)
         escaped_target = _escape_xml_entities_preserving_xliff_tags(restored_target)
 
         unit_warnings = warnings_per_unit.get(unit.unit_id, [])

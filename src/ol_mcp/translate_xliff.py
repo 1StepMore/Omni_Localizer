@@ -201,7 +201,11 @@ async def _run_translate_xliff_async(
             glossary=glossary or {}, config={},
             warnings_per_unit=warnings_per_unit,
         )
-        write_target_back(ctx, output_path, warnings_per_unit=warnings_per_unit)
+        write_target_back(
+            ctx, output_path,
+            warnings_per_unit=warnings_per_unit,
+            target_lang=target_lang,
+        )
 
         payload = {
             "output_path": output_path,
@@ -415,7 +419,11 @@ async def translate_xliff(params: TranslateXliffInput) -> str:
             config={},
             warnings_per_unit=warnings_per_unit,
         )
-        write_target_back(ctx, output_path, warnings_per_unit=warnings_per_unit)
+        write_target_back(
+            ctx, output_path,
+            warnings_per_unit=warnings_per_unit,
+            target_lang=params.target_lang,
+        )
 
         content = {
             "output_path": output_path,

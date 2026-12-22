@@ -348,6 +348,11 @@ async def _translate_xliff_pipelined(
             status = "transport_error"
             attempts = 1
             error_msg = f"{type(exc).__name__}: {str(exc)[:200]}"
+            # Issue #315: the fallback is the source text, so this unit was
+            # NOT translated. Without this flag the CLI aggregate reported
+            # untranslated_units=0 and a fully-failed run looked green
+            # (all-untranslated must still fail closed).
+            untranslated = True
         elif first_pass_judge_excs[i] is not None:
             exc = first_pass_judge_excs[i]
             warning = (
@@ -641,7 +646,11 @@ async def _translate_xliff_async(
             except Exception:  # expected
                 pass
     output_file = str(output_path / input_path.name)
-    write_target_back(ctx, output_file, warnings_per_unit=warnings_per_unit)
+    write_target_back(
+        ctx, output_file,
+        warnings_per_unit=warnings_per_unit,
+        target_lang=tgt_lang,
+    )
 
     output_path_obj = Path(output_file)
     translated_text = output_path_obj.read_text(encoding="utf-8")
