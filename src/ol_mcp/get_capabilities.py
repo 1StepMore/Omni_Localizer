@@ -18,8 +18,11 @@ _LANGUAGE_PAIRS = ["en-zh", "zh-en", "en-ja", "ja-en", "en-ko", "ko-en"]
 _ROLES = ["translation", "judging", "restoration", "profiling"]
 
 
-def get_capabilities() -> str:
+def get_capabilities(auth_token: str | None = None) -> str:
     """Return OL capabilities for MCP clients.
+
+    ``auth_token`` is checked against ``MCP_SHARED_SECRET`` when that env
+    var is set (auth is disabled otherwise), mirroring ``ping``.
 
     Returns a JSON string with:
         module (str): "ol"
@@ -32,7 +35,7 @@ def get_capabilities() -> str:
     rate_ok, rate_err = check_rate_limit()
     if not rate_ok:
         return json.dumps(rate_limit_failure_response(), ensure_ascii=False)
-    auth_ok, _ = check_auth(None)  # get_capabilities is auth-free for discoverability
+    auth_ok, _ = check_auth(auth_token)
     if not auth_ok:
         return json.dumps(auth_failure_response(), ensure_ascii=False)
 
