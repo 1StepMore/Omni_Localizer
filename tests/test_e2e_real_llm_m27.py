@@ -90,7 +90,7 @@ def test_m27_calibration_quality_within_threshold() -> None:
 
     The real calibration is a follow-up: translate 100 trans-units from a
     frozen corpus with M2.7, run LQA, assert mean(judge_scores) >=
-    lqa_threshold - 0.5. This test pins the wiring so the swap can be
+    the quality bar minus 0.5. This test pins the wiring so the swap can be
     enabled in production only after the real calibration passes.
     """
     # Config contract: A5 swap is in place

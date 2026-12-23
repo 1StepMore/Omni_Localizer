@@ -64,18 +64,13 @@ async def _translate_batch_async(
     resolved_config = resolve_config_path(config_path)
     pool = ModelPool.get_instance(str(resolved_config))
 
-    # POST_MORTEM OL-1: surface LQA knobs to the batch path.
+    # The quality-gate config comes from the resolved YAML.
     from ol_config.loader import load_config
     cfg, _ = load_config(resolved_config)
-    enable_lqa = getattr(cfg, "enable_lqa", False)
-    lqa_threshold = getattr(cfg, "lqa_threshold", 7.0)
-    lqa_max_retries = getattr(cfg, "lqa_max_retries", 2)
 
     limiter = ConcurrencyLimiter(max_translation=max_concurrent)
     processor = BatchProcessor(
         config=batch_config, model_pool=pool, limiter=limiter, glossary=glossary,
-        enable_lqa=enable_lqa,
-        lqa_threshold=lqa_threshold, lqa_max_retries=lqa_max_retries,
         quality_gates=cfg.quality_gates,
     )
 
@@ -88,9 +83,6 @@ async def _translate_batch_async(
             src_lang=src_lang,
             tgt_lang=tgt_lang,
             detect_language=detect_language,
-            enable_lqa=enable_lqa,
-            lqa_threshold=lqa_threshold,
-            lqa_max_retries=lqa_max_retries,
         )
 
     duration = time.time() - start_time

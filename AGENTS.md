@@ -38,7 +38,7 @@ src/
 ├── ol_pool/                 # ModelPool (litellm Router) + prompts/*.txt store
 ├── ol_md/                   # MD channel: shield → translate → repair → unshield
 ├── ol_xliff/                # XLIFF channel (parser, repair, polish)
-├── ol_lqa/                  # Judge + 8 quality gates (quality_gates.py)
+├── ol_lqa/                  # 8 deterministic quality gates (quality_gates.py)
 ├── ol_mcp/                  # MCP server (the Agent-facing surface)
 └── …                        # buses, batch, terminology, restoration, tm, style…
 ```
@@ -54,7 +54,7 @@ Top commands; full command + flag table: [`docs/dev/cli-reference.md`](docs/dev/
 - `ol translate-batch <dir> -s <src> -t <tgt> -o <out> --concurrency 10` — batch
 - `ol init` / `ol doctor` — bootstrap + validate model-pool config (5 checks)
 
-## MCP tools (21 total)
+## MCP tools (20 total)
 
 The Agent-facing surface. The runtime list is `get_capabilities`.
 
@@ -64,7 +64,6 @@ The Agent-facing surface. The runtime list is `get_capabilities`.
 | `translate_xliff` | Translate an XLIFF file (writes `<target>` elements to the output file). |
 | `translate_file` | Translate a document file end-to-end (OPP → OL → ORF); shells out to the module CLIs and manages a temp workspace. |
 | `batch_translate_texts` | Translate multiple texts in parallel. |
-| `judge_text` | Evaluate translation quality using the LLM judge. |
 | `load_glossary` | Load a JSON glossary file for use in translation. |
 | `get_relevant_terms` | Extract relevant glossary terms for a given text. |
 | `search_tm` | Search translation memory for similar past translations. |
@@ -74,7 +73,7 @@ The Agent-facing surface. The runtime list is `get_capabilities`.
 | `unshield_md_text` | Restore `[OL:TYPE:NNNN]` placeholders using the shield_map from a prior `shield_md_text` call. |
 | `extract_warnings` | Read a file (MD or XLIFF) and extract OL warning markers as structured entries. |
 | `generate_report` | Generate HTML and CSV quality reports from translation warnings and model costs. |
-| `inspect_config` | Inspect OL configuration: models, paths, LQA settings (API keys and hardcoded-token base_urls redacted). |
+| `inspect_config` | Inspect OL configuration: models, paths (API keys and hardcoded-token base_urls redacted). |
 | `disambiguate` | Resolve polysemous terms in text using context-aware, confidence-based selection from a glossary. |
 | `verify_terms` | Verify glossary term usage in translated content. |
 | `profile_doc` | Profile a document's writing style using an LLM; returns a StyleGuide. |
@@ -158,7 +157,7 @@ circuit breaker, FAKE_LLM decision matrix) lives in
 
 ## How to validate this module
 
-OL ships 5 tier-2 `ol-translation` scenarios in `scenarios/` (with
+OL ships 4 tier-2 `ol-translation` scenarios in `scenarios/` (with
 `STANDARDS.md` + `_fixtures/`). They need `ZHIPU_API_KEY` and report
 `unconfigured` without it — never a fake green.
 
@@ -182,7 +181,7 @@ python scripts/validation/run_validation.py --repo ol --tier 2
 python scripts/validation/run_validation.py --module suite --tier 2
 
 # Coverage: every OL MCP tool must be scenario-exercised
-python scripts/validation/coverage_audit.py   # ol row must show 21/21, 0 missing
+python scripts/validation/coverage_audit.py   # ol row must show 20/20, 0 missing
 ```
 
 The standards bar is `scenarios/STANDARDS.md` (AGENT-SURFACE family for

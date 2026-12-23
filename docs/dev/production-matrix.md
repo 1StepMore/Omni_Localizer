@@ -1,6 +1,6 @@
 # OL production matrix — channels × quality gates × MCP tools (issue OL#164)
 
-Derived truth: MCP tools: **21** · quality gates: **8** · scenarios: **5**
+Derived truth: MCP tools: **20** · quality gates: **8** · scenarios: **4**
 （计数由 `scripts/coverage_matrix.py --check` 与源码派生值比对；
 `scripts/doc_inventory.py --check` 门禁 README/AGENTS 的对应声明。）
 
@@ -36,14 +36,13 @@ Derived truth: MCP tools: **21** · quality gates: **8** · scenarios: **5**
 `quality_gates: {ran|not_run|skipped}` 字段如实上报（issue #115）。
 完整 warning-code 表见 `docs/dev/gotchas.md`。
 
-## MCP tools（21，套件 coverage_audit 的 ol 行必须 21/21）
+## MCP tools（20，套件 coverage_audit 的 ol 行必须 20/20）
 
 | 工具 | 能力域 |
 |------|--------|
 | `translate_md_text` / `translate_xliff` | 核心翻译（text-in/text-out，带 gates 上报） |
 | `batch_translate_texts` | 并行批量 |
 | `translate_file` | 端到端（shell 出到 opp/ol/orf CLI） |
-| `judge_text` | LQA 评分 |
 | `shield_md_text` / `unshield_md_text` | 占位符屏蔽/恢复 |
 | `load_glossary` / `get_relevant_terms` / `verify_terms` / `disambiguate` | 术语面 |
 | `search_tm` / `add_tm_entries` | TMX 翻译记忆 |

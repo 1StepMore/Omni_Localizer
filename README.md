@@ -10,7 +10,6 @@ AI-native localization pipeline that translates documents through intelligent LL
 - **Automatic failover** — switches to backup model if primary fails
 - **Quality preservation** — shields code blocks, links, images during translation
 - **Configurable post-translation quality gates** — 8 gates: inline tags, terminology, length ratio, locale, source copy, script fragments, protocol artifacts, invented tokens (the terms audit is a separate `verify-terms` tool, not a pipeline gate)
-- **LLM-based judging** — evaluates translation accuracy and fluency
 - **Restoration layer** — uses LLM to restore placeholders after translation
 
 ### Test status
@@ -240,7 +239,6 @@ ol-mcp
 |------|-------------|
 | `translate_md_text` | Translate markdown text directly. Returns JSON with `translated`, `source_lang`, `target_lang`, and optional `warnings` list when quality gates fire. |
 | `translate_xliff` | Translate an XLIFF file. Injects quality gate warnings as `<note from="OL">` elements in the output. |
-| `judge_text` | Evaluate translation quality |
 | `load_glossary` | Load a JSON glossary file |
 | `get_relevant_terms` | Extract relevant terms from text |
 | `search_tm` | Search translation memory |
@@ -331,7 +329,7 @@ ol translate-batch ./docs/ -s en -t zh -o output/ --json
 | **Model Pool Failover** | LiteLLM router with primary + backup models per role |
 | **Content Shielding** | Code blocks, links, images preserved during translation |
 | **4-Layer Repair** | Regex → Span alignment → LLM restoration → Safe fallback |
-| **Translation + Judging** | JudgeService evaluates quality (adequacy, fluency, terminology) |
+| **Translation Quality** | Deterministic 8-gate LQA checks after translation (advisory warnings, no LLM judge) |
 | **TM Integration** | hypomnema for translation memory lookups |
 | **TM/TB/SG Automation** | Pre-injection of TM matches + glossary terms for context-aware translation |
 | **Term Disambiguation** | LLM-based polyseme resolution with confidence fallback |
@@ -340,17 +338,9 @@ ol translate-batch ./docs/ -s en -t zh -o output/ --json
 
 ## Quality Assurance & Robustness
 
-Omni-Localizer now ships with **automatic LQA (Linguistic Quality Assurance)** in the CLI pipeline. When enabled via config, every translation produced by `translate-md` or `translate-xliff` is judged by a `JudgeService` against the original source; if the score falls below `lqa_threshold` (default `7.0` on a 1-10 scale), the translation is retried up to `lqa_max_retries` times (default `2`) through a `RetryManager`. This makes the CLI self-correcting on the common "LLM produced a low-quality first pass" failure mode without requiring manual review.
+Omni-Localizer runs the **deterministic LQA layer** in the CLI pipeline: the eight quality gates (inline tags, terminology consistency, length ratio, locale conventions, source copy, source script fragments, protocol artifacts, invented tokens) produce advisory `OL_WARN` output after translation. There is no LLM judge and no score-driven auto-retry; configure the gates under `quality_gates` in the project config.
 
-Opt-in via three new fields on `ProjectConfig` (see `config/default.yaml` for an example):
-
-```yaml
-enable_lqa: true        # master switch (default: false)
-lqa_threshold: 7.0      # minimum acceptable score
-lqa_max_retries: 2      # max retry attempts
-```
-
-Robustness against **real LLM output quirks**: `write_target_back()` in the XLIFF bus now applies an `_escape_xml_entities()` helper to LLM-produced target text **before** placeholder restoration. Real LLMs occasionally emit unescaped `&`, `<`, or `>` (e.g., `R&D`, `AT&T`) that would otherwise cause `lxml.etree.XMLSyntaxError: xmlParseEntityRef: no name` on round-trip. This change unblocks the real-LLM nightly test that was previously crashing on the LQA judge path.
+Robustness against **real LLM output quirks**: `write_target_back()` in the XLIFF bus now applies an `_escape_xml_entities()` helper to LLM-produced target text **before** placeholder restoration. Real LLMs occasionally emit unescaped `&`, `<`, or `>` (e.g., `R&D`, `AT&T`) that would otherwise cause `lxml.etree.XMLSyntaxError: xmlParseEntityRef: no name` on round-trip. This change unblocks the real-LLM nightly test.
 
 ## Post-Processing (Punctuation Normalizer)
 
@@ -372,7 +362,7 @@ Implemented with `str.maketrans` for O(1) per-character translation (no regex, n
 - **MD Channel**: Token Stream + 3-stage semantic repair (L3 LLM restore opt-in)
 - **XLIFF Channel**: translate-toolkit based
 - **LLM Routing**: LiteLLM with model pool failover
-- **LQA**: openevalkit Scorer→Judge + COMET
+- **LQA**: 8 deterministic post-translation quality gates
 - **TM**: hypomnema (TMX)
 - **Alignment**: span-aligner + VectorAlign
 - **TM/TB/SG Automation**: Plan B pre-injection (query TM/glossary before translate(), inject into prompt)
@@ -583,7 +573,7 @@ A comprehensive validation master plan for OL is available in the Omni Suite doc
 |------|-------|-----------|
 | 1 | Core Translation Pipeline (MD + XLIFF) | Q1-OL — Q4-OL |
 | 2 | Quality Gates & LQA | Q5-OL — Q6-OL |
-| 3 | MCP Surface Mastery (21 MCP tools) | Q7-OL |
+| 3 | MCP Surface Mastery (20 MCP tools) | Q7-OL |
 | 4 | Agent-as-User Workflows | Q8-OL — Q9-OL |
 | 5 | CLI Surface Mastery | Q10-OL |
 | 6 | Error & Boundary Matrix | Q11-OL — Q12-OL |
@@ -592,7 +582,7 @@ A comprehensive validation master plan for OL is available in the Omni Suite doc
 
 **Part 8 (Q14-OL — Q17-OL)** tests the full pipeline with **real LLM APIs** (no FAKE_LLM):
 - **Q14-OL**: Configure real API keys and verify connectivity
-- **Q15-OL**: Translate and verify quality with real LLM (judge + quality gates)
+- **Q15-OL**: Translate and verify quality with real LLM (quality gates)
 - **Q16-OL**: Full E2E pipeline with real APIs (MD + XLIFF paths)
 - **Q17-OL**: Diagnose and self-heal API configuration issues
 

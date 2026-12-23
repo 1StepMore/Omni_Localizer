@@ -52,7 +52,7 @@ async def test_raising_unit_reports_untranslated_and_keeps_source():
 
     unit = _unit("u0", "Hello world")
     result = await _translate_one_unit(
-        unit, _pool(failing={"Hello world"}), None, None, "en", "zh",
+        unit, _pool(failing={"Hello world"}), "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -66,7 +66,7 @@ async def test_translated_unit_reports_not_untranslated():
 
     unit = _unit("u1", "Hello world")
     result = await _translate_one_unit(
-        unit, _pool(), None, None, "en", "zh",
+        unit, _pool(), "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -80,7 +80,7 @@ async def test_failed_unit_warning_mentions_source_copy():
 
     unit = _unit("u0", "Hello world")
     result = await _translate_one_unit(
-        unit, _pool(failing={"Hello world"}), None, None, "en", "zh",
+        unit, _pool(failing={"Hello world"}), "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -94,7 +94,7 @@ async def test_all_clean_document_has_zero_untranslated_units():
 
     md = "# Title\n\nHello world\n\nGoodbye world\n"
     rebuilt = await _translate_md_units_concurrent(
-        md, _pool(), None, None, "en", "zh",
+        md, _pool(), "en", "zh",
         asyncio.Semaphore(3), None,
     )
 
@@ -108,7 +108,7 @@ async def test_one_failing_unit_is_counted_at_document_level():
 
     md = "# Title\n\nHello world\n\nGoodbye world\n"
     rebuilt = await _translate_md_units_concurrent(
-        md, _pool(failing={"Title"}), None, None, "en", "zh",
+        md, _pool(failing={"Title"}), "en", "zh",
         asyncio.Semaphore(3), None,
     )
 
@@ -239,7 +239,7 @@ async def test_serial_path_flags_untranslated_units(tmp_path, monkeypatch):
         lambda cfg: (
             SimpleNamespace(
                 source_lang="en", target_lang="zh", max_md_concurrent=1,
-                enable_lqa=False, max_input_size_mb=50,
+                max_input_size_mb=50,
             ),
             {},
         ),
@@ -277,7 +277,7 @@ async def test_code_block_only_document_has_no_untranslated_units():
     md = "```json\n{\n  \"产品\": 100\n}\n```\n"
     pool = _pool()
     rebuilt = await _translate_md_units_concurrent(
-        md, pool, None, None, "zh", "en", asyncio.Semaphore(1), None,
+        md, pool, "zh", "en", asyncio.Semaphore(1), None,
     )
 
     assert rebuilt.total_units == 0
@@ -298,7 +298,7 @@ async def test_json_field_path_is_preserved_and_only_value_translated():
         return "Alpha"
 
     rebuilt = await _translate_md_units_concurrent(
-        _JSON_MD, _pool(translator=translator), None, None,
+        _JSON_MD, _pool(translator=translator),
         "zh", "en", asyncio.Semaphore(1), None,
     )
 
@@ -322,7 +322,7 @@ async def test_json_field_untranslatable_value_is_not_counted():
         "json_field:产品.0.型号 = ABC-123\n"
     )
     rebuilt = await _translate_md_units_concurrent(
-        md, _pool(translator=lambda text: text), None, None,
+        md, _pool(translator=lambda text: text),
         "zh", "en", asyncio.Semaphore(1), None,
     )
 
@@ -336,7 +336,7 @@ async def test_echoing_llm_still_fails_closed_on_json_values():
     from cli.translate_md import _translate_md_units_concurrent
 
     rebuilt = await _translate_md_units_concurrent(
-        _JSON_MD, _pool(translator=lambda text: text), None, None,
+        _JSON_MD, _pool(translator=lambda text: text),
         "zh", "en", asyncio.Semaphore(1), None,
     )
 
@@ -389,7 +389,6 @@ def test_echoing_llm_cli_still_exits_nonzero(tmp_path, monkeypatch):
         "target_lang": "en",
         "llm_pool": _SERIAL_POOL,
         "max_md_concurrent": 1,
-        "enable_lqa": False,
     }), encoding="utf-8")
 
     src = tmp_path / "source.md"

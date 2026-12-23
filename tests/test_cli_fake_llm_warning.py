@@ -78,13 +78,3 @@ class TestCLIIntegrationFAKELLMWarning:
         # Check via sys.modules (the actual module, not shadowed name)
         tm_mod = sys.modules["cli.translate_md"]
         assert hasattr(tm_mod, "warn_fake_llm_mode")
-
-    def test_judge_text_fake_llm_emits_warning(self):
-        """The judge_text CLI module imports warn_fake_llm_mode."""
-        # Verify warn_fake_llm_mode is imported in judge_text
-        # Use sys.modules to get the actual module (not a shadowed name)
-        jt_mod = sys.modules.get("cli.judge_text") or sys.modules.get("cli.judge_text")
-        # If cli.judge_text is not in sys.modules, import it properly
-        if jt_mod is None:
-            jt_mod = sys.modules["cli.judge_text"]
-        assert hasattr(jt_mod, "warn_fake_llm_mode")

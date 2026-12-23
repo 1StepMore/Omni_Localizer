@@ -68,15 +68,12 @@ def _make_processor(
     mock_model_pool: MagicMock,
     mock_limiter: MagicMock,
     quality_gates: QualityGateConfig | None,
-    *,
-    enable_lqa: bool = False,
 ) -> BatchProcessor:
     return BatchProcessor(
         config=BatchConfig(timeout=30.0),
         model_pool=mock_model_pool,
         limiter=mock_limiter,
         quality_gates=quality_gates,
-        enable_lqa=enable_lqa,
     )
 
 
@@ -150,41 +147,6 @@ class TestGateExceptionIsNotAPass:
         )
 
         assert warnings == []
-
-
-class TestLqaExceptionLeavesATrace:
-    """A raising LQA retry keeps the raw translation but stays visible."""
-
-    @pytest.mark.anyio
-    async def test_lqa_exception_records_marker_and_still_translates(
-        self, monkeypatch, mock_model_pool, mock_limiter, tmp_path,
-    ):
-        import ol_lqa.judge
-
-        class _ExplodingJudge:
-            def __init__(self, *_args, **_kwargs):
-                raise RuntimeError("judge exploded")
-
-        monkeypatch.setattr(ol_lqa.judge, "JudgeService", _ExplodingJudge)
-        processor = _make_processor(
-            mock_model_pool, mock_limiter, _enabled_gates(), enable_lqa=True,
-        )
-
-        input_file = tmp_path / "input" / "doc.md"
-        input_file.parent.mkdir()
-        input_file.write_text("Hello world.")
-        output_dir = tmp_path / "output"
-
-        result = await processor.process_batch(
-            [input_file], output_dir, detect_language=False,
-        )
-
-        assert result.succeeded, "LQA failure must not fail the translation"
-        content = (output_dir / "doc.md").read_text(encoding="utf-8")
-        assert (
-            "OL_GATES_NOT_RUN: lqa retry raised RuntimeError: judge exploded"
-            in content
-        )
 
 
 class TestMarkerHasOneSourceOfTruth:

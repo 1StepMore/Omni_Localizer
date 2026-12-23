@@ -111,12 +111,12 @@ def test_async_counts_untranslated_from_unit_results(tmp_path):
         return results
 
     cfg = SimpleNamespace(
-        enable_lqa=False, source_lang="en", target_lang="zh",
+        source_lang="en", target_lang="zh",
         max_xliff_concurrent=1, max_input_size_mb=50, project_id="test",
     )
     with (
         patch("ol_config.loader.load_config", return_value=(cfg, {})),
-        patch("cli.translate_xliff._translate_units_concurrent",
+        patch("cli.translate_xliff._translate_xliff_pipelined",
               side_effect=fake_concurrent),
     ):
         out = asyncio.run(

@@ -78,7 +78,7 @@ async def test_image_only_unit_is_not_sent_to_llm():
     )
     pool = _MarkupAwarePool()
     rebuilt = await _translate_md_units_concurrent(
-        md, pool, None, None, "en", "zh", asyncio.Semaphore(4), None,
+        md, pool, "en", "zh", asyncio.Semaphore(4), None,
     )
 
     assert not any(
@@ -102,7 +102,7 @@ async def test_real_source_copy_still_marks_unit_untranslated():
 
     unit = TranslationUnit(unit_id="u0", source_text="Hello world", shield_map={})
     result = await _translate_one_unit(
-        unit, _EchoPool(), None, None, "en", "zh",
+        unit, _EchoPool(), "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MDRepairPipeline(),
     )
 
@@ -133,7 +133,7 @@ async def test_translate_md_async_keeps_image_lines_without_warn(
         lambda cfg: (
             SimpleNamespace(
                 source_lang="en", target_lang="zh", max_md_concurrent=4,
-                enable_lqa=False, max_input_size_mb=50,
+                max_input_size_mb=50,
             ),
             {},
         ),

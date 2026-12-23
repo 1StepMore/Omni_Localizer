@@ -1,6 +1,6 @@
 """Regression tests for ol_mcp/tools.py split.
 
-Verifies that all 8 MCP tools and their input models are importable
+Verifies that the MCP tools and their input models are importable
 from ol_mcp.tools after the module was split into 7 files.
 """
 from __future__ import annotations
@@ -10,11 +10,10 @@ class TestMCPToolsImportable:
     """All tool functions and models must be importable from ol_mcp.tools."""
 
     def test_import_tool_functions(self):
-        """All 8 tool functions + ping are importable from ol_mcp.tools."""
+        """All tool functions + ping are importable from ol_mcp.tools."""
         from ol_mcp.tools import (
             translate_md_text,
             translate_xliff,
-            judge_text,
             load_glossary,
             get_relevant_terms,
             search_tm,
@@ -24,7 +23,6 @@ class TestMCPToolsImportable:
         )
         assert callable(translate_md_text)
         assert callable(translate_xliff)
-        assert callable(judge_text)
         assert callable(load_glossary)
         assert callable(get_relevant_terms)
         assert callable(search_tm)
@@ -57,7 +55,6 @@ class TestMCPToolsImportable:
         expected_tools = {
             "translate_md_text",
             "translate_xliff",
-            "judge_text",
             "load_glossary",
             "get_relevant_terms",
             "search_tm",
@@ -74,7 +71,6 @@ class TestMCPToolsImportable:
         """Tool functions can also be imported from their dedicated submodules."""
         from ol_mcp.translate_md import translate_md_text
         from ol_mcp.translate_xliff import translate_xliff, get_translation_status
-        from ol_mcp.judge import judge_text
         from ol_mcp.glossary import load_glossary, get_relevant_terms
         from ol_mcp.tm import search_tm
         from ol_mcp.batch_translate import batch_translate_texts
@@ -82,7 +78,6 @@ class TestMCPToolsImportable:
         assert callable(translate_md_text)
         assert callable(translate_xliff)
         assert callable(get_translation_status)
-        assert callable(judge_text)
         assert callable(load_glossary)
         assert callable(get_relevant_terms)
         assert callable(search_tm)

@@ -52,7 +52,7 @@ async def test_source_copy_retry_succeeds_on_second_attempt():
 
     pool = _SequencePool(["Hello world", "你好世界"])
     result = await _translate_one_unit(
-        _unit("u0", "Hello world"), pool, None, None, "en", "zh",
+        _unit("u0", "Hello world"), pool, "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -71,7 +71,7 @@ async def test_source_copy_retry_exhausted_marks_untranslated():
 
     pool = _SequencePool(["Hello world", "Hello world", "Hello world"])
     result = await _translate_one_unit(
-        _unit("u0", "Hello world"), pool, None, None, "en", "zh",
+        _unit("u0", "Hello world"), pool, "en", "zh",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -89,7 +89,7 @@ async def test_zh_unit_without_source_script_is_not_source_copy():
 
     pool = _SequencePool(["Images"])
     result = await _translate_one_unit(
-        _unit("u0", "Images"), pool, None, None, "zh", "en",
+        _unit("u0", "Images"), pool, "zh", "en",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 
@@ -107,7 +107,7 @@ async def test_zh_unit_with_source_script_still_retries():
 
     pool = _SequencePool(["图像", "Images"])
     result = await _translate_one_unit(
-        _unit("u0", "图像"), pool, None, None, "zh", "en",
+        _unit("u0", "图像"), pool, "zh", "en",
         sem=asyncio.Semaphore(1), repair_pipeline=MagicMock(),
     )
 

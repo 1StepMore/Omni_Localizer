@@ -40,9 +40,11 @@ src/
 │   ├── rag_injector.py      # build_translate_prompt with TM/glossary
 │   ├── extractor.py         # YAKE term extraction
 │   └── disambiguator.py     # LLM-based polysemy resolution
-├── ol_lqa/                  # Linguistic Quality Assurance
-│   ├── judge.py             # JudgeService (score 0-100)
-│   └── quality_gates.py     # OL#56 + OL#158: 8 quality gate functions; terms audit is a separate tool
+├── ol_lqa/                  # Deterministic LQA gates + evaluation reporting
+│   ├── quality_gates.py     # OL#56 + OL#158: 8 quality gate functions; terms audit is a separate tool
+│   ├── report.py
+│   ├── scorer.py
+│   └── stability.py
 ├── ol_restoration/          # Post-translate placeholder restoration
 ├── ol_concurrency/          # ConcurrencyLimiter (semaphores)
 ├── ol_retry/                # RetryManager

@@ -56,7 +56,7 @@ class _StubServiceUnavailableError(_StubLitellmError):
 # OL#223: litellm is LAZY. Importing it at module top level made the MCP
 # server pay a ~50s litellm import before it could even answer
 # `initialize`/`ping`/`get_capabilities` (import chain
-# ol_mcp.tools -> ol_mcp.judge -> ol_pool.router -> litellm). Instead, the
+# ol_mcp.tools -> ol_pool.router -> litellm). Instead, the
 # names in LAZY_LITELLM_NAMES are materialized on first attribute access
 # through the module-level __getattr__ (PEP 562) in router.py: LOAD_GLOBAL
 # misses inside router functions (e.g. `except Timeout as e:`) and

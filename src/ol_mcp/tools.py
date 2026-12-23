@@ -219,17 +219,6 @@ class TranslateInput(BaseModel):
     )
 
 
-class JudgeInput(BaseModel):
-    """Input for judge_text."""
-
-    source: str = Field(description="Original source text")
-    target: str = Field(description="Translated target text")
-    source_lang: str = Field(default="en", description="Source language code")
-    target_lang: str = Field(default="en", description="Target language code")
-    glossary: dict[str, Any] | None = Field(default=None, description="Inline glossary dict")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
-
-
 class LoadGlossaryInput(BaseModel):
     """Input for load_glossary."""
 
@@ -732,7 +721,6 @@ def _ol_classify_status(payload: Any) -> str:
 # Import tool implementations — triggers @_register_tool decorators
 # ---------------------------------------------------------------------------
 from ol_mcp.translate_md import translate_md_text  # noqa: E402, F401
-from ol_mcp.judge import judge_text  # noqa: E402, F401
 from ol_mcp.glossary import load_glossary, get_relevant_terms  # noqa: E402, F401
 from ol_mcp.tm import search_tm  # noqa: E402, F401
 from ol_mcp.translate_file import translate_file  # noqa: E402, F401  (Issue #37)
@@ -765,7 +753,6 @@ __all__ = [
     "TOOL_REGISTRY",
     "_task_tracker",
     "TranslateInput",
-    "JudgeInput",
     "LoadGlossaryInput",
     "GetRelevantTermsInput",
     "SearchTMInput",
@@ -784,7 +771,6 @@ __all__ = [
     "ProfileDocInput",
     "TranslateFileInput",  # Issue #37
     "translate_md_text",
-    "judge_text",
     "load_glossary",
     "get_relevant_terms",
     "search_tm",

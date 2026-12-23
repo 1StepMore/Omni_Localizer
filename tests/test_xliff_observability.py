@@ -2,8 +2,6 @@
 
 P0 — Observability
   - Per-unit translation request logging (unit_id, source_text[:50], response[:50])
-  - Per-unit judge score logging (score vs threshold)
-  - Retry decision logging (which units enter retry and why)
   - Polish correction logging (old_text → new_text + reason)
 
 P1 — Cross-unit uniqueness validation
@@ -11,7 +9,7 @@ P1 — Cross-unit uniqueness validation
   - Units with different targets → silence (no false positive)
   - Units with empty/None target_text → no crash
 
-All tests use mocked pool/judge (no real LLM) and caplog for log assertions.
+All tests use a mocked pool (no real LLM) and caplog for log assertions.
 """
 from __future__ import annotations
 
@@ -37,14 +35,6 @@ def _make_unit(unit_id: str, source: str, target: str | None = None,
     )
 
 
-def _make_eval_result(unit_id: str, score: float) -> object:
-    """Build an EvaluationResult-like object (SimpleNamespace) for testing."""
-    return SimpleNamespace(
-        unit_id=unit_id,
-        judge_overall_score=score,
-    )
-
-
 def _instrumented_pool(return_text: str = "OUT:translated"):
     """Build a mock pool that returns deterministic translations."""
     pool = MagicMock()
@@ -52,22 +42,8 @@ def _instrumented_pool(return_text: str = "OUT:translated"):
     return pool
 
 
-def _instrumented_judge(per_unit_score: dict[str, float] | None = None):
-    """Build a mock judge that returns deterministic scores."""
-    default_score = 9.0
-
-    async def _judge(source, target, unit_id, **_kwargs):
-        score = (per_unit_score or {}).get(unit_id, default_score)
-        return _make_eval_result(unit_id, score)
-
-    judge = MagicMock()
-    judge.judge = AsyncMock(side_effect=_judge)
-    judge._pass_threshold = 7.0
-    return judge
-
-
 # ---------------------------------------------------------------------------
-# P0 — Per-unit translation + judge logging
+# P0 — Per-unit translation logging
 # ---------------------------------------------------------------------------
 
 
@@ -82,14 +58,11 @@ class TestTranslationLogging:
         n_units = 2
         units = [_make_unit(f"u{i}", f"source text {i}"*5) for i in range(n_units)]
         pool = _instrumented_pool(return_text="OUT: translation result")
-        judge = _instrumented_judge()
-        retry_mgr = MagicMock()
-        retry_mgr._pass_threshold = 7.0
 
         import asyncio
         caplog.set_level(logging.INFO, logger="ol.cli")
         results = await _translate_xliff_pipelined(
-            units, pool, judge, retry_mgr, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(10),
         )
 
@@ -105,78 +78,6 @@ class TestTranslationLogging:
             "source text" in msg
             for msg in caplog.messages
         ), "Source text snippet missing from logs"
-
-    @pytest.mark.asyncio
-    async def test_unit_pipeline_logs_judge_score_per_unit(self, caplog):
-        """Verify judge score + threshold logged per unit."""
-        from ol_cli import _translate_xliff_pipelined
-
-        n_units = 2
-        units = [_make_unit(f"u{i}", f"source text {i}") for i in range(n_units)]
-        pool = _instrumented_pool(return_text="OUT: translated")
-        judge = _instrumented_judge(per_unit_score={"u0": 8.5, "u1": 6.2})
-        retry_mgr = MagicMock()
-        retry_mgr._pass_threshold = 7.0
-
-        import asyncio
-        caplog.set_level(logging.INFO, logger="ol.cli")
-        results = await _translate_xliff_pipelined(
-            units, pool, judge, retry_mgr, "en", "zh",
-            sem=asyncio.Semaphore(10),
-        )
-
-        assert len(results) == n_units
-        # Check judge score logging
-        assert any(
-            "XLIFF judge: unit=u0 score=8.5 threshold=7.0" in msg
-            for msg in caplog.messages
-        ), "Missing judge score log for u0"
-        assert any(
-            "XLIFF judge: unit=u1 score=6.2" in msg
-            for msg in caplog.messages
-        ), "Missing judge score log for u1"
-
-
-# ---------------------------------------------------------------------------
-# P0 — Retry decision logging
-# ---------------------------------------------------------------------------
-
-
-class TestRetryDecisionLogging:
-    """P0-3: retry phase logs which units enter retry and why."""
-
-    @pytest.mark.asyncio
-    async def test_retry_phase_logs_low_scoring_units(self, caplog):
-        """Verify units below threshold are logged with score + threshold."""
-        from ol_cli import _translate_xliff_pipelined
-
-        units = [
-            _make_unit("pass", "high quality source"),
-            _make_unit("fail", "low quality source"),
-        ]
-        pool = _instrumented_pool(return_text="OUT: translated")
-        judge = _instrumented_judge(per_unit_score={"pass": 9.0, "fail": 5.0})
-        retry_mgr = MagicMock()
-        retry_mgr._pass_threshold = 7.0
-
-        import asyncio
-        caplog.set_level(logging.INFO, logger="ol.cli")
-        results = await _translate_xliff_pipelined(
-            units, pool, judge, retry_mgr, "en", "zh",
-            sem=asyncio.Semaphore(10),
-        )
-
-        assert len(results) == 2
-        # The low-scoring unit should be logged for retry
-        assert any(
-            "XLIFF retry: unit=fail score=5.0 < threshold=7.0" in msg
-            for msg in caplog.messages
-        ), "Missing retry log for low-scoring unit"
-        # High-scoring unit should NOT have retry log
-        assert not any(
-            "XLIFF retry: unit=pass" in msg
-            for msg in caplog.messages
-        ), "High-scoring unit should not be logged for retry"
 
 
 # ---------------------------------------------------------------------------
@@ -313,47 +214,6 @@ class TestCrossUnitUniqueness:
             "Cross-unit duplicate" in msg
             for msg in caplog.messages
         ), "Logger should receive the duplicate warning"
-
-
-# ---------------------------------------------------------------------------
-# P0 — End-to-end: verify all logging fires together in a pipeline run
-# ---------------------------------------------------------------------------
-
-
-class TestFullPipelineLogging:
-    """Verify all logging points fire during a full pipeline execution."""
-
-    @pytest.mark.asyncio
-    async def test_pipeline_logs_translate_judge_and_retry(self, caplog):
-        """All three logging points fire during a normal pipeline run."""
-        from ol_cli import _translate_xliff_pipelined
-
-        units = [
-            _make_unit("good", "high quality"),
-            _make_unit("bad", "low quality"),
-        ]
-        pool = _instrumented_pool(return_text="OUT: translated")
-        judge = _instrumented_judge(per_unit_score={"good": 9.0, "bad": 4.0})
-        retry_mgr = MagicMock()
-        retry_mgr._pass_threshold = 7.0
-
-        import asyncio
-        caplog.set_level(logging.INFO, logger="ol.cli")
-        results = await _translate_xliff_pipelined(
-            units, pool, judge, retry_mgr, "en", "zh",
-            sem=asyncio.Semaphore(10),
-        )
-
-        assert len(results) == 2
-        messages = "\n".join(caplog.messages)
-
-        # All three logging points
-        assert "XLIFF translate: unit=good" in messages
-        assert "XLIFF translate: unit=bad" in messages
-        assert "XLIFF judge: unit=good" in messages
-        assert "XLIFF judge: unit=bad" in messages
-        assert "XLIFF retry: unit=bad" in messages
-        assert "XLIFF retry: unit=bad" in messages
 
 
 # ---------------------------------------------------------------------------

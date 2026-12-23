@@ -15,7 +15,7 @@
 
 - **条款**：质量门（quality gates）发现问题 ⇒ 在输出里追加 warning，`exit 0`；**不阻断交付**。真正阻断的只有 R1。
 - **为什么**：质量门的判据是启发式，误报率高；拿它当闸会把正常译稿卡死。而 R1 是确定性事实（有没有译文）。
-- **代码**：`src/cli/_warning_extractor.py`、`src/cli/judge_text.py`、`src/ol_lqa/judge.py`。
+- **代码**：`src/cli/_warning_extractor.py`。
 - **测试**：`tests/test_cli_quality_gates.py`（md/xliff × 警告追加 / 关闭后无警告 / 缺配置用默认值）。
 
 ### R3 占位符必须保留（H2）
@@ -27,7 +27,7 @@
 
 ### R4 缓存不得让「假结果」进真实缓存（H3/H4）
 
-- **条款**：测试或 FAKE_LLM 模式产生的译文，绝不能写进用户真实缓存 `~/.omni_cache/ol/`；缓存键必须包含影响译文的全部配置（模型、语言对、术语表、LQA 开关、frontmatter 开关、并发度）。
+- **条款**：测试或 FAKE_LLM 模式产生的译文，绝不能写进用户真实缓存 `~/.omni_cache/ol/`；缓存键必须包含影响译文的全部配置（模型、语言对、术语表、frontmatter 开关、并发度）。
 - **为什么**：这台机器上真出过事 —— `~/.omni_cache/ol.bak-20261017-2123-fakeLLM中毒`。缓存一旦被假译文污染，之后每次命中都是错的，而且看起来「很快、很成功」。
 - **代码**：`src/cli/cache.py`。
 - **测试**：`tests/test_e2e_132_poisoned_cache.py`、`tests/test_e2e_135_cache_llm_mode.py`、`tests/test_ol_cache.py`。

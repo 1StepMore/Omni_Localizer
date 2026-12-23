@@ -94,7 +94,6 @@ def _probe_config(project_id: str = "ol-config-resolution-probe") -> dict[str, A
         "target_lang": "zh",
         "glossary_path": None,
         "llm_pool": _MINIMAL_POOL,
-        "enable_lqa": False,
         "max_md_concurrent": 1,
         "quality_gates": {
             "inline_tags": False,
@@ -324,7 +323,7 @@ class TestTranslateMdResolution:
 
 
 class TestOtherCliCommandsUseTheSameResolver:
-    """inspect-config / judge-text / doctor must not keep private copies."""
+    """inspect-config / doctor must not keep private copies."""
 
     def test_inspect_config_reports_local_yaml(self, isolated_cwd, _fake_llm_env):
         local = _write_local_yaml(isolated_cwd, project_id="inspect-config-probe")
@@ -341,30 +340,6 @@ class TestOtherCliCommandsUseTheSameResolver:
         )
         assert payload["project_id"] == "inspect-config-probe"
         assert local.is_file()
-
-    def test_judge_text_resolves_local_yaml(self, isolated_cwd, monkeypatch, _fake_llm_env):
-        """judge-text must build its ModelPool from the same resolved path."""
-        from ol_pool.router import ModelPool
-
-        _write_local_yaml(isolated_cwd, project_id="judge-text-probe")
-        seen: list[str] = []
-
-        def fake_get_instance(config_path):
-            seen.append(config_path)
-            raise RuntimeError("stop-after-resolution")
-
-        monkeypatch.setattr(ModelPool, "get_instance", fake_get_instance)
-
-        result = runner.invoke(
-            app, ["judge-text", "hello", "你好", "-s", "en", "-t", "zh"], env=ENV,
-        )
-
-        assert result.exit_code == ExitCode.PIPELINE_ERROR, (
-            f"exit={result.exit_code}, out={result.output!r}, exc={result.exception!r}"
-        )
-        assert [_normpath(p) for p in seen] == [_normpath(LOCAL_CONFIG_RELPATH)], (
-            f"judge-text resolved {seen}, expected ['{LOCAL_CONFIG_RELPATH}']"
-        )
 
     def test_doctor_and_translate_md_agree(self, isolated_cwd, monkeypatch, _fake_llm_env):
         """One resolver: doctor and translate-md pick the SAME config file."""

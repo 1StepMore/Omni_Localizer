@@ -11,8 +11,8 @@ live further down.
   is used verbatim (pre-fix: AttributeError from str.get()).
 - **E2E-83**: large content (>~50K chars) emits a WARNING log but
   is not blocked.
-- **LQA**: `enable_lqa: true` in config triggers auto-judging with
-  retry on low scores. Slow.
+- **LQA**: deterministic 8-gate checks only; the LLM judge and
+  score-driven auto-retry were retired 2026-12-23.
 - **TM/TB/SG**: Translation memory + glossary injection. Set
   `glossary_path` in config or pass `--glossary <path>`.
 - **Routing**: litellm Router randomizes within role group. If you

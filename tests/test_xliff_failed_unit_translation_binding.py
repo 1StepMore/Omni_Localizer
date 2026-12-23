@@ -1,10 +1,9 @@
 """Regression: a failed trans-unit must not read an unbound/stale translation.
 
 `src/cli/translate_xliff.py` builds its final results in a loop over units with
-three branches:
+two branches:
 
   * ``first_pass_translate_excs[i] is not None`` -> TRANSLATION_FAILED
-  * ``first_pass_judge_excs[i] is not None``     -> LQA_SKIPPED
   * else                                          -> happy path
 
 Only the happy path ever assigned ``final_translation``, but the repair stage
@@ -68,21 +67,6 @@ def _pool(translations: dict[str, str], failing: set[str]):
     return pool
 
 
-def _judge_returning_high():
-    async def _judge(source, target, unit_id, **_kwargs):
-        return SimpleNamespace(judge_overall_score=9.0)
-
-    judge = MagicMock()
-    judge.judge = AsyncMock(side_effect=_judge)
-    return judge
-
-
-def _retry_mgr(threshold: float = 7.0):
-    retry_mgr = MagicMock()
-    retry_mgr._pass_threshold = threshold
-    return retry_mgr
-
-
 class TestFailedUnitTranslationBinding:
     """The repair stage must read a value every branch assigns."""
 
@@ -95,7 +79,7 @@ class TestFailedUnitTranslationBinding:
         pool = _pool({}, failing={f"src{i}" for i in range(3)})
 
         results = await _translate_xliff_pipelined(
-            units, pool, _judge_returning_high(), _retry_mgr(), "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(2),
         )
 
@@ -128,7 +112,7 @@ class TestFailedUnitTranslationBinding:
         )
 
         results = await _translate_xliff_pipelined(
-            units, pool, _judge_returning_high(), _retry_mgr(), "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(2),
         )
 
@@ -164,7 +148,7 @@ class TestFailedUnitTranslationBinding:
         )
 
         results = await _translate_xliff_pipelined(
-            units, pool, _judge_returning_high(), _retry_mgr(), "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(2),
         )
 
@@ -179,34 +163,3 @@ class TestFailedUnitTranslationBinding:
         assert by_id["u1"].untranslated is True
         assert by_id["u0"].untranslated is False
         assert by_id["u2"].untranslated is False
-
-    @pytest.mark.asyncio
-    async def test_judge_failure_also_binds_its_own_translation(self):
-        """LQA_SKIPPED branch must bind too — it had the same dead-variable bug."""
-        from ol_cli import _translate_xliff_pipelined
-
-        units = [_make_unit(f"u{i}", f"src{i}") for i in range(2)]
-        pool = _pool({f"src{i}": f"OUT:src{i}" for i in range(2)}, failing=set())
-
-        async def _judge(source, target, unit_id, **_kwargs):
-            if unit_id == "u1":
-                raise RuntimeError("judge provider 429")
-            return SimpleNamespace(judge_overall_score=9.0)
-
-        judge = MagicMock()
-        judge.judge = AsyncMock(side_effect=_judge)
-
-        results = await _translate_xliff_pipelined(
-            units, pool, judge, _retry_mgr(), "en", "zh",
-            sem=asyncio.Semaphore(2),
-        )
-
-        by_id = {r.unit_id: r for r in results}
-        assert by_id["u1"].status == "ok"
-        assert "LQA_SKIPPED" in (by_id["u1"].warning or ""), (
-            f"expected LQA_SKIPPED, got {by_id['u1'].warning!r}"
-        )
-        assert by_id["u1"].translated == "OUT:src1", (
-            f"u1 must keep its own translation, got "
-            f"{by_id['u1'].translated!r}"
-        )

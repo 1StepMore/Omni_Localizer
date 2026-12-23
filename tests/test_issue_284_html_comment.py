@@ -97,7 +97,7 @@ class TestFullChain:
             lambda cfg: (
                 SimpleNamespace(
                     source_lang="en", target_lang="zh", max_md_concurrent=4,
-                    enable_lqa=False, max_input_size_mb=50,
+                    max_input_size_mb=50,
                 ),
                 {},
             ),

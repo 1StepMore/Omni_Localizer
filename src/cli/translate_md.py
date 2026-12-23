@@ -15,9 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import typer
 
 if TYPE_CHECKING:
-    from ol_lqa.judge import JudgeService
     from ol_pool.router import ModelPool
-    from ol_retry.retry import RetryManager
     from ol_terminology import Glossary
 
 from cli.cache import (
@@ -347,8 +345,6 @@ class _MdText(str):
 async def _translate_one_unit(
     unit: TranslationUnit,
     pool: 'ModelPool',
-    judge: 'JudgeService | None',
-    retry_mgr: 'RetryManager | None',
     src_lang: str,
     tgt_lang: str,
     sem: asyncio.Semaphore,
@@ -358,12 +354,9 @@ async def _translate_one_unit(
 ) -> _UnitTranslationResult:
     """Translate one trans-unit, gated by ``sem``.
 
-    Per-unit error handling: A8's retry wrap (in ``ol_retry/retry.py``)
-    converts transport errors from ``translate_fn`` into a
-    ``RetryResult(transport_error=True)``, which we surface as
-    ``status="transport_error"`` with the OPP source as the fallback
-    translation. As a defense in depth, an unexpected exception is also
-    caught here and reported as ``status="exception"`` — the gather
+    Per-unit error handling: an unexpected exception from the pool call is
+    caught here and reported as ``status="exception"`` with the OPP source
+    as the fallback translation. This is defense in depth — the gather
     itself never raises.
     """
     start = time.monotonic()
@@ -396,44 +389,14 @@ async def _translate_one_unit(
                     src_lang=src_lang, tgt_lang=tgt_lang,
                     style_guide=styleguide,
                 )
-            if judge is not None and retry_mgr is not None:
-                async def translate_fn():
-                    return await pool.translate(
-                        unit.source_text, src_lang, tgt_lang,
-                        context=styleguide_context, glossary=glossary,
-                    )
-
-                async def judge_fn(source, translation, unit_id):
-                    return await judge.judge(
-                        source, translation, unit_id,
-                        source_lang=src_lang, target_lang=tgt_lang,
-                    )
-
-                retry_result = await retry_mgr.execute_with_retry(
-                    f"xliff_unit_{unit.unit_id}",
-                    unit.source_text,
-                    translate_fn,
-                    judge_fn,
-                )
-                translated = retry_result.best_translation
-                attempts = retry_result.attempts
-                if retry_result.warning:
-                    warning = retry_result.warning
-                    logger.warning(
-                        f"LQA unit {unit.unit_id}: {retry_result.warning}"
-                    )
-                if retry_result.transport_error:
-                    status = "transport_error"
-            else:
-                translated = await pool.translate(
-                    unit.source_text, src_lang, tgt_lang,
-                    context=styleguide_context, glossary=glossary,
-                )
-                attempts = 1
+            translated = await pool.translate(
+                unit.source_text, src_lang, tgt_lang,
+                context=styleguide_context, glossary=glossary,
+            )
+            attempts = 1
     except Exception as translate_err:
-        # Defense in depth: even with the A8 retry wrap, judge_fn can
-        # raise before the wrap catches it. Fall back to OPP source so
-        # the chunk process never dies.
+        # Defense in depth: fall back to OPP source so the chunk
+        # process never dies.
         warning = (
             f"OL_WARN: TRANSLATION_FAILED ({type(translate_err).__name__}: "
             f"{str(translate_err)[:100]})"
@@ -593,8 +556,6 @@ async def _translate_one_unit(
 async def _translate_units_concurrent(
     units: list,
     pool: 'ModelPool',
-    judge: 'JudgeService | None',
-    retry_mgr: 'RetryManager | None',
     src_lang: str,
     tgt_lang: str,
     sem: asyncio.Semaphore,
@@ -629,7 +590,7 @@ async def _translate_units_concurrent(
 
     async def _tracked_translate(u: TranslationUnit) -> _UnitTranslationResult:
         result = await _translate_one_unit(
-            u, pool, judge, retry_mgr,
+            u, pool,
             src_lang, tgt_lang, sem, repair_pipeline, glossary,
             styleguide=styleguide,
         )
@@ -690,7 +651,6 @@ async def _translate_md_async(
     glossary_max_terms: int = 5,
     styleguide: str | None = None,
     polish: bool = False,
-    scorer_type: str = "none",
 ) -> str:
     # Wave 4 (L-C1): glossary is now passed as a direct function argument,
     # not via concurrency-unsafe module-level globals.
@@ -722,36 +682,6 @@ async def _translate_md_async(
 
     original_text = strip_frontmatter(input_path.read_text(encoding="utf-8"))
 
-    judge = None
-    retry_mgr = None
-    if cfg.enable_lqa:
-        scorer_instance = None
-        if scorer_type and scorer_type != "none":
-            if scorer_type == "bleu":
-                from ol_lqa.scorer import ScorerService
-                scorer_instance = ScorerService()
-            elif scorer_type == "comet":
-                from ol_lqa.comet import COMETService, is_comet_available
-                if is_comet_available():
-                    scorer_instance = COMETService()
-                else:
-                    logger.warning(
-                        "COMET scorer requested but the optional "
-                        "'unbabel-comet' package is not installed; "
-                        "continuing without a scorer."
-                    )
-        from ol_lqa.judge import JudgeService
-        from ol_retry.retry import RetryManager
-        judge = JudgeService(
-            pass_threshold=cfg.lqa_threshold,
-            model_pool=pool,
-            scorer=scorer_instance,
-        )
-        retry_mgr = RetryManager(
-            max_retries=cfg.lqa_max_retries,
-            pass_threshold=cfg.lqa_threshold,
-        )
-
     # Both concurrency settings share the unit-based path: fenced code and
     # other non-translatable blocks are never sent to the LLM, and
     # ``untranslated_units`` counts only real translatable units. The serial
@@ -763,7 +693,7 @@ async def _translate_md_async(
     from ol_concurrency.scheduler import ConcurrencyLimiter
     limiter = ConcurrencyLimiter(max_translation=max_concurrent)
     repaired = await _translate_md_units_concurrent(
-        original_text, pool, judge, retry_mgr,
+        original_text, pool,
         src_lang, tgt_lang, limiter.md_semaphore, cfg,
         glossary=glossary,
         styleguide=styleguide,
@@ -905,7 +835,7 @@ async def _translate_md_async(
 
 
 async def _translate_md_units_concurrent(
-    md_text: str, pool, judge, retry_mgr,
+    md_text: str, pool,
     src_lang, tgt_lang, sem: asyncio.Semaphore,
     cfg, glossary=None,
     styleguide: str | None = None,
@@ -934,7 +864,7 @@ async def _translate_md_units_concurrent(
 
     if translatable_units:
         translated_results = await _translate_units_concurrent(
-            translatable_units, pool, judge, retry_mgr,
+            translatable_units, pool,
             src_lang, tgt_lang, sem, MDRepairPipeline(),
             glossary=glossary,
             styleguide=styleguide,
@@ -1258,15 +1188,6 @@ def translate_md(
              "unify terminology, fix missing conjunctions, normalize formats. "
              "Uses the cheapest available model.",
     ),
-    scorer: str = typer.Option(
-        "none", "--scorer",
-        help="Scorer to use: 'bleu' (sacrebleu BLEU), 'comet' (XCOMET-XL, "
-             "requires unbabel-comet), 'none' (default)",
-    ),
-    no_scorer: bool = typer.Option(
-        False, "--no-scorer",
-        help="Disable scorer (overrides --scorer)",
-    ),
     report_coverage: bool = typer.Option(
         False, "--report-coverage",
         help="After translation, print a glossary coverage report "
@@ -1390,9 +1311,6 @@ def translate_md(
             styleguide_content = None
             logger.info("StyleGuide disabled via --no-styleguide")
 
-        # OL#72: resolve scorer — --no-scorer overrides --scorer.
-        scorer_type = "none" if no_scorer else scorer
-
         # A6: cache check before any expensive LLM work.
         _cache_hit = _check_cache(
             input_path, output_path, config, no_cache=no_cache,
@@ -1458,7 +1376,6 @@ def translate_md(
                     restoration_enabled=not no_restoration,
                     styleguide=styleguide_content,
                     polish=polish,
-                    scorer_type=scorer_type,
                 ),
             )
 

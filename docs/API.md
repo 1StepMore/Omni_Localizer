@@ -51,8 +51,6 @@ Defined at `src/cli/translate_md.py`.
 | `--styleguide PATH` | none | Inject a `StyleGuide` JSON (output of `profile_doc`) into the prompt. |
 | `--no-styleguide` | `false` | Skip StyleGuide injection even if `--styleguide` or config sets one. |
 | `--polish` | `false` | Run a post-translation cross-unit consistency pass (uses the cheapest model). |
-| `--scorer NAME` | `none` | LQA scorer backend: `bleu`, `comet` (requires `unbabel-comet`), or `none`. |
-| `--no-scorer` | `false` | Disable the scorer (overrides `--scorer`). |
 | `--report-coverage` | `false` | Print a glossary coverage report (requires `--glossary`). |
 | `--coverage-threshold FLOAT` | none | Warn when matched glossary coverage falls below this percentage (0–100). |
 | `--images-json PATH` | none | Copy an `images.json` (e.g. from OPP) alongside the translated `.md`. |
@@ -169,7 +167,7 @@ ol-mcp                       # console-script entry point from pyproject.toml
 python -m ol_mcp             # with PYTHONPATH=src if running from a checkout
 ```
 
-The server registers 21 tools (`TOOL_REGISTRY` in `src/ol_mcp/tools.py`). All tools return a JSON string wrapped in MCP `TextContent`; arguments are validated against a Pydantic model and rejected with `error_code: "OL_INVALID_INPUT"` on schema failure. See the dispatcher in `src/ol_mcp/tools.py`. The complete list is enumerated in `AGENTS.md` (see "MCP tools (21 total)") and readable at runtime via the `get_capabilities` tool; §2 below documents the pipeline-critical subset.
+The server registers 20 tools (`TOOL_REGISTRY` in `src/ol_mcp/tools.py`). All tools return a JSON string wrapped in MCP `TextContent`; arguments are validated against a Pydantic model and rejected with `error_code: "OL_INVALID_INPUT"` on schema failure. See the dispatcher in `src/ol_mcp/tools.py`. The complete list is enumerated in `AGENTS.md` (see "MCP tools (20 total)") and readable at runtime via the `get_capabilities` tool; §2 below documents the pipeline-critical subset.
 
 ### 2.1 `translate_md_text`
 
@@ -255,20 +253,7 @@ file, not to `warnings`. `warnings` carries run-level conditions only — glossa
 load failures, path denials, and the `OL_GATES_NOT_RUN` / `OL_GATES_SKIPPED`
 markers. `quality_gates.status` means exactly what it does in § 2.1.
 
-### 2.3 `judge_text`
-
-LLM judge: scores a source/target pair on adequacy, fluency, terminology consistency, and format preservation (0–100 each). Implementation in `src/ol_mcp/tools.py`.
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `source` | string | yes | Source text. |
-| `target` | string | yes | Translated text. |
-| `source_lang` | string | no | Default `en`. |
-| `target_lang` | string | no | Default `en`. |
-| `glossary` | dict \| null | no | Inline glossary (same shape as `load_glossary` output). |
-| `shared_secret` | string \| null | no | MCP auth. |
-
-### 2.4 `load_glossary`
+### 2.3 `load_glossary`
 
 Read a JSON glossary file (legacy format, §4.2) and return the parsed dict.
 
@@ -278,7 +263,7 @@ Read a JSON glossary file (legacy format, §4.2) and return the parsed dict.
 | `config_dir` | string \| null | no | Base dir for resolving relative paths. |
 | `shared_secret` | string \| null | no | MCP auth. |
 
-### 2.5 `get_relevant_terms`
+### 2.4 `get_relevant_terms`
 
 Pick the top-k glossary terms that are most relevant to a piece of text. Returns up to `top_k` terms scored by exact-match (3.0) > case-insensitive (2.0) > variant match (1.5), with a small `confidence * 0.1` tiebreaker. Implementation in `src/ol_terminology/glossary.py`.
 
@@ -289,7 +274,7 @@ Pick the top-k glossary terms that are most relevant to a piece of text. Returns
 | `top_k` | int | no | Default `5`. |
 | `shared_secret` | string \| null | no | MCP auth. |
 
-### 2.6 `search_tm`
+### 2.5 `search_tm`
 
 Find similar past translations in a TMX file. Uses `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` for embeddings; cosine similarity ≥ `threshold`. Implementation in `src/ol_tm/service.py`.
 
@@ -302,7 +287,7 @@ Find similar past translations in a TMX file. Uses `sentence-transformers/paraph
 
 Returns a list of `TMMatch` (`source`, `target`, `similarity`, `language_pair`).
 
-### 2.7 `batch_translate_texts`
+### 2.6 `batch_translate_texts`
 
 Translate multiple short Markdown texts in series (with shared `ModelPool`). For high-throughput parallelism, prefer `ol translate-batch` instead.
 
@@ -315,7 +300,7 @@ Translate multiple short Markdown texts in series (with shared `ModelPool`). For
 | `concurrency` | int | no | Default `5` (reserved; current impl is sequential). |
 | `shared_secret` | string \| null | no | MCP auth. |
 
-### 2.8 `ping`
+### 2.7 `ping`
 
 Health check. No required input. Returns:
 
@@ -340,9 +325,6 @@ Top-level fields:
 | `target_lang` | string | no | Default `zh`. |
 | `glossary_path` | string \| null | no | Default glossary. |
 | `llm_pool` | object | yes | Four role buckets (see below). |
-| `enable_lqa` | bool | no | Run the LQA judge + retry loop. Default `false`. |
-| `lqa_threshold` | float | no | Min pass score (0–10). Default `7.0`. |
-| `lqa_max_retries` | int | no | Default `2`. |
 | `cache_system_prompt` | bool | no | Default `true`. |
 | `max_input_size_mb` | float | no | Pre-flight file size limit. |
 

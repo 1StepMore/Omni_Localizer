@@ -1,7 +1,6 @@
 """Tests for OL MCP server and tools."""
 from ol_mcp.tools import (
     TranslateInput,
-    JudgeInput,
     LoadGlossaryInput,
     GetRelevantTermsInput,
     SearchTMInput,
@@ -37,31 +36,6 @@ class TestTranslateInput:
         assert input.glossary_path == "/path/glossary.json"
         assert input.config_path == "/path/config.yaml"
         assert input.add_frontmatter is True
-
-
-class TestJudgeInput:
-    """Test JudgeInput Pydantic model."""
-
-    def test_required_fields(self):
-        input = JudgeInput(
-            source="Hello world",
-            target="こんにちは世界",
-        )
-        assert input.source == "Hello world"
-        assert input.target == "こんにちは世界"
-        assert input.source_lang == "en"
-        assert input.target_lang == "en"
-        assert input.glossary is None
-
-    def test_with_glossary(self):
-        input = JudgeInput(
-            source="API endpoint",
-            target="API 端点",
-            source_lang="en",
-            target_lang="zh",
-            glossary={"endpoint": {"translation": "端点"}},
-        )
-        assert input.glossary == {"endpoint": {"translation": "端点"}}
 
 
 class TestLoadGlossaryInput:
@@ -180,7 +154,6 @@ class TestMcpServerModule:
         from ol_mcp.tools import (
             mcp,
             translate_md_text,  # noqa: F401 - imported to verify existence
-            judge_text,  # noqa: F401 - imported to verify existence
             load_glossary,  # noqa: F401 - imported to verify existence
             get_relevant_terms,  # noqa: F401 - imported to verify existence
             search_tm,  # noqa: F401 - imported to verify existence

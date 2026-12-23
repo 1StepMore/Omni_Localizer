@@ -22,7 +22,6 @@
 - `--chunk-by-paragraph` — split by blank lines, translate each separately
 - `--styleguide <path>` — inject a StyleGuide JSON (output of `profile-doc`)
 - `--polish` — post-translation cross-unit consistency pass
-- `--scorer <bleu|comet|none>` — LQA scorer backend
 - `--report-coverage` / `--coverage-threshold <pct>` — glossary coverage report + warning threshold
 - `--images-json <path>` — copy an OPP `images.json` alongside the output
 - `--concurrency <N>` — max concurrent translations

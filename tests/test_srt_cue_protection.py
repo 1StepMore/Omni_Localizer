@@ -82,7 +82,7 @@ def test_two_cues_survive_translation_byte_identical():
 
     rebuilt = asyncio.run(
         _translate_md_units_concurrent(
-            SRT_MD, _pool(_translate_cues), None, None, "en", "zh",
+            SRT_MD, _pool(_translate_cues), "en", "zh",
             asyncio.Semaphore(2), None,
         )
     )
@@ -197,7 +197,7 @@ def test_normal_markdown_still_translates_and_rebuilds():
 
     rebuilt = asyncio.run(
         _translate_md_units_concurrent(
-            NORMAL_MD, _pool(lambda text: text + "译"), None, None,
+            NORMAL_MD, _pool(lambda text: text + "译"),
             "en", "zh", asyncio.Semaphore(2), None,
         )
     )

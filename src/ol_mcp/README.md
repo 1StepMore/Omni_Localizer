@@ -7,7 +7,6 @@ Text-in/text-out MCP tools for Omni-Localizer, enabling agent-native localizatio
 | Tool | Description |
 |------|-------------|
 | `translate_md_text` | Translate markdown text directly |
-| `judge_text` | Evaluate translation quality |
 | `load_glossary` | Load a JSON glossary |
 | `get_relevant_terms` | Extract relevant terms from text |
 | `search_tm` | Search translation memory |
@@ -59,20 +58,6 @@ Translate markdown text directly without file I/O.
     "glossary_path": "/path/to/glossary.json",  # optional
     "config_path": "config/default.yaml",        # optional
     "add_frontmatter": False,                     # optional
-}
-```
-
-### judge_text
-
-Evaluate translation quality after translation.
-
-```python
-{
-    "source": "Click the button to continue",
-    "target": "点击按钮继续",
-    "source_lang": "en",
-    "target_lang": "zh",
-    "glossary": {"button": {"translation": "按钮"}},  # optional
 }
 ```
 
