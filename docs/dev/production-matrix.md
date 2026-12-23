@@ -43,7 +43,6 @@ Derived truth: MCP tools: **21** · quality gates: **8** · scenarios: **5**
 | `translate_md_text` / `translate_xliff` | 核心翻译（text-in/text-out，带 gates 上报） |
 | `batch_translate_texts` | 并行批量 |
 | `translate_file` | 端到端（shell 出到 opp/ol/orf CLI） |
-| `judge_text` | LQA 评分 |
 | `shield_md_text` / `unshield_md_text` | 占位符屏蔽/恢复 |
 | `load_glossary` / `get_relevant_terms` / `verify_terms` / `disambiguate` | 术语面 |
 | `search_tm` / `add_tm_entries` | TMX 翻译记忆 |

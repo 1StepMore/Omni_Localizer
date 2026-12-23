@@ -2,9 +2,6 @@ project_id: "ol-slim-real-llm"
 source_lang: "zh"
 target_lang: "en"
 glossary_path: null
-enable_lqa: true
-lqa_threshold: 4.0
-lqa_max_retries: 2
 cache_system_prompt: true
 # Mirror config/default.yaml (the source of truth): canonical ZHIPU-only pool
 # (glm-4.7-flash + glm-4-flash), all api_key/base_url

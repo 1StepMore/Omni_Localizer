@@ -617,7 +617,6 @@ OL's `PathValidator` (in `src/ol_mcp/security.py`) checks (in order):
 | Translate markdown (text) | `translate_md_text` | OL |
 | Translate markdown (file) | `translate_md_text` with `file_path` | OL |
 | Translate XLIFF | `translate_xliff` | OL |
-| Judge translation quality | `judge_text` | OL |
 | Load glossary | `load_glossary` | OL |
 | Batch translate texts | `batch_translate_texts` | OL |
 | Backfill MD to format | `apply_md` | ORF |

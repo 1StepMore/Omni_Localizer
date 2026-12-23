@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 from ol_batch.config import BatchConfig, BatchResult
-from ol_config.defaults import DEFAULT_ENABLE_LQA
 from ol_cli import (
     _generate_frontmatter,
     _generate_skip_frontmatter,
@@ -50,9 +49,6 @@ class BatchProcessor:
         tm_service: Any = None,
         glossary: dict[str, dict[str, Any]] | None = None,
         detect_language: bool = True,
-        enable_lqa: bool = DEFAULT_ENABLE_LQA,
-        lqa_threshold: float = 7.0,
-        lqa_max_retries: int = 2,
         quality_gates: QualityGateConfig | None = None,
     ) -> None:
         self._config = config
@@ -64,9 +60,6 @@ class BatchProcessor:
         self._tm_service = tm_service
         self._glossary = glossary or {}
         self._detect_language = detect_language
-        self._enable_lqa = enable_lqa
-        self._lqa_threshold = lqa_threshold
-        self._lqa_max_retries = lqa_max_retries
         self._quality_gates = quality_gates
         self._logger = get_logger("batch.processor")
 
@@ -78,21 +71,11 @@ class BatchProcessor:
         src_lang: str = "en",
         tgt_lang: str = "zh",
         detect_language: bool = True,
-        enable_lqa: bool | None = None,
-        lqa_threshold: float | None = None,
-        lqa_max_retries: int | None = None,
     ) -> BatchResult:
         self.add_frontmatter = add_frontmatter
         self.src_lang = src_lang
         self.tgt_lang = tgt_lang
         self._detect_language = detect_language
-        # Allow per-batch override of LQA; falls back to constructor setting.
-        if enable_lqa is not None:
-            self._enable_lqa = enable_lqa
-        if lqa_threshold is not None:
-            self._lqa_threshold = lqa_threshold
-        if lqa_max_retries is not None:
-            self._lqa_max_retries = lqa_max_retries
         self._logger.info(f"Batch processing started: {len(files)} files")
         output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -213,58 +196,6 @@ class BatchProcessor:
             context,
         )
 
-        # POST_MORTEM OL-1: if LQA is enabled, route the translation through
-        # the JudgeService + RetryManager so low-quality first passes are
-        # auto-retried. Falls back to the raw translation if LQA helpers
-        # are unavailable (e.g. tests don't mock JudgeService).
-        # Issue #252: an LQA retry that raised is not a pass either. The raw
-        # translation stays usable, but the failure must leave a trace on the
-        # same warnings channel as the quality gates below.
-        lqa_warnings: list[str] = []
-        if self._enable_lqa:
-            try:
-                from ol_lqa.judge import JudgeService
-                from ol_retry.retry import RetryManager
-
-                judge = JudgeService(
-                    pass_threshold=self._lqa_threshold, model_pool=self._pool,
-                )
-                retry_mgr = RetryManager(
-                    max_retries=self._lqa_max_retries,
-                    pass_threshold=self._lqa_threshold,
-                )
-
-                async def _translate_fn() -> str:
-                    return await self._pool.translate(
-                        shielded, self.src_lang, self.tgt_lang, context,
-                    )
-
-                async def _judge_fn(source: str, target: str, unit_id: str):
-                    return await judge.judge(
-                        source, target, unit_id,
-                        source_lang=self.src_lang, target_lang=self.tgt_lang,
-                    )
-
-                retry_result = await retry_mgr.execute_with_retry(
-                    f"batch_{input_path.name}", shielded, _translate_fn, _judge_fn,
-                )
-                translated = retry_result.best_translation
-                if retry_result.warning:
-                    self._logger.warning(
-                        f"LQA auto-retry for {input_path.name}: {retry_result.warning}"
-                    )
-            except Exception as lqa_err:
-                lqa_warnings.append(
-                    not_run_warning(
-                        f"lqa retry raised {type(lqa_err).__name__}: {lqa_err}"
-                    )
-                )
-                self._logger.warning(
-                    f"LQA path failed for {input_path.name}, "
-                    f"using raw translation: {type(lqa_err).__name__}: {lqa_err} "
-                    f"(recorded as {NOT_RUN_MARKER} in the output warnings)"
-                )
-
         if shield_map:
             translated = unshield_markdown(translated, shield_map)
 
@@ -272,7 +203,7 @@ class BatchProcessor:
 
         # Issue #56: run quality gates on the clean repaired text (before
         # frontmatter is added, so length ratios measure content, not metadata).
-        qg_warnings: list[str] = list(lqa_warnings)
+        qg_warnings: list[str] = []
         if self._quality_gates is not None:
             qg_warnings.extend(
                 self._collect_quality_gate_warnings(

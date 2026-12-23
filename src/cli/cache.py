@@ -40,7 +40,6 @@ def _cache_key(
     add_frontmatter: bool = True,
     concurrency: int = 5,
     detect_language: bool = True,
-    lqa_enabled: bool = False,
     no_restoration: bool = False,
     no_glossary: bool = False,
     glossary: str | None = None,
@@ -54,7 +53,7 @@ def _cache_key(
     """Return sha256(input_bytes + config_bytes_if_any + behavioral_flags).
 
     Behavioral CLI flags that affect the produced output bytes (frontmatter
-    on/off, concurrency for batch, language-detection, LQA, restoration,
+    on/off, concurrency for batch, language-detection, restoration,
     glossary, glossary-max-terms, src_lang, tgt_lang, styleguide,
     no_styleguide) are mixed into the digest so a flag change invalidates
     the cached output. See T24a.
@@ -80,7 +79,6 @@ def _cache_key(
     h.update(f"|fm={int(add_frontmatter)}".encode())
     h.update(f"|con={int(concurrency)}".encode())
     h.update(f"|det={int(detect_language)}".encode())
-    h.update(f"|lqa={int(lqa_enabled)}".encode())
     h.update(f"|nres={int(no_restoration)}".encode())
     h.update(f"|nglo={int(no_glossary)}".encode())
     h.update(f"|glo={glossary or ''}".encode())
@@ -103,7 +101,6 @@ def _check_cache(
     add_frontmatter: bool = True,
     concurrency: int = 5,
     detect_language: bool = True,
-    lqa_enabled: bool = False,
     no_restoration: bool = False,
     no_glossary: bool = False,
     glossary: str | None = None,
@@ -127,7 +124,6 @@ def _check_cache(
         add_frontmatter=add_frontmatter,
         concurrency=concurrency,
         detect_language=detect_language,
-        lqa_enabled=lqa_enabled,
         no_restoration=no_restoration,
         no_glossary=no_glossary,
         glossary=glossary,
@@ -175,7 +171,6 @@ def _write_cache(
     add_frontmatter: bool = True,
     concurrency: int = 5,
     detect_language: bool = True,
-    lqa_enabled: bool = False,
     no_restoration: bool = False,
     no_glossary: bool = False,
     glossary: str | None = None,
@@ -202,7 +197,6 @@ def _write_cache(
         add_frontmatter=add_frontmatter,
         concurrency=concurrency,
         detect_language=detect_language,
-        lqa_enabled=lqa_enabled,
         no_restoration=no_restoration,
         no_glossary=no_glossary,
         glossary=glossary,

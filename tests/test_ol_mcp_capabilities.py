@@ -44,7 +44,7 @@ def test_get_capabilities_reports_all_live_tools():
     envelope = _capability_envelope()
 
     assert len(envelope["content"]["tools"]) == len(TOOL_REGISTRY)
-    assert len(envelope["content"]["tools"]) == 21
+    assert len(envelope["content"]["tools"]) == 20
 
 
 def test_get_capabilities_reports_four_llm_roles():

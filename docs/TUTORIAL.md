@@ -138,23 +138,18 @@ MCP — inject both into the prompt automatically:
 
 The `BatchProcessor` path (`ol translate-batch`) queries the TM and extracts relevant glossary terms before each LLM call, then injects up to 5 terms (or `--glossary-max-terms N`) into the prompt. The MCP `translate_md_text` does the same with a `glossary_path` argument.
 
-### 3.4 Verify with a judge
+### 3.4 Verify the output
 
-After translating, score the result with the LLM judge:
+After translating, read the advisory quality-gate `warnings` returned by the
+call (or the `OL_WARN:` markers in the output file) and run the terminology
+audit:
 
-```python
-{
-  "tool": "judge_text",
-  "params": {
-    "source": "The renderer uses a custom shader.",
-    "target": "渲染器使用自定义着色器。",
-    "source_lang": "en",
-    "target_lang": "zh"
-  }
-}
+```bash
+ol verify-terms -s source.md -t translated.md -g /abs/path/to/glossary.json
 ```
 
-Returns a 0–100 score split across `adequacy`, `fluency`, `terminology_consistency`, and `format_preservation`.
+With `--glossary` each glossary term is checked against the target; without
+it, the tool reports inconsistent translations across sentences.
 
 ---
 
@@ -179,9 +174,9 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
-If you have a real key, drop the `OMNI_TEST_FAKE_LLM` env line and set `ZHIPU_API_KEY` (or whichever your `config/default.yaml` references). Restart Claude Desktop. You'll then see twenty-one tools under the OL server:
+If you have a real key, drop the `OMNI_TEST_FAKE_LLM` env line and set `ZHIPU_API_KEY` (or whichever your `config/default.yaml` references). Restart Claude Desktop. You'll then see twenty tools under the OL server:
 
-- `translate_md_text`, `translate_xliff`, `judge_text`
+- `translate_md_text`, `translate_xliff`
 - `load_glossary`, `get_relevant_terms`, `search_tm`
 - `batch_translate_texts`
 - `ping`
@@ -279,4 +274,4 @@ This is the same pattern the Omni_Suite matrix verifier uses (`scripts/mcp_matri
 | Run the MCP server | `ol-mcp` (or `python -m ol_mcp`) |
 | Test the MCP server | see §4.4 |
 | Translate a single text in an agent | call MCP `translate_md_text` with `content`, `source_lang`, `target_lang` |
-| Score a translation | call MCP `judge_text` with `source`, `target`, both language codes |
+| Check translation quality | read `warnings` / run `ol verify-terms` |

@@ -68,7 +68,6 @@ def tmp_config(tmp_path: Path) -> Path:
         "target_lang": "zh",
         "llm_pool": _MINIMAL_POOL,
         "max_md_concurrent": 1,
-        "enable_lqa": False,
     }
     path = tmp_path / "config.yaml"
     path.write_text(yaml.dump(cfg), encoding="utf-8")

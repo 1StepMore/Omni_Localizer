@@ -12,9 +12,7 @@ import typer
 
 if TYPE_CHECKING:
     from ol_core.dataclass import TranslationUnit
-    from ol_lqa.judge import JudgeService
     from ol_pool.router import ModelPool
-    from ol_retry.retry import RetryManager
     from ol_terminology import Glossary
 
 from cli.cache import (
@@ -78,8 +76,6 @@ class _XliffText(str):
 async def _translate_xliff_pipelined(
     units: list,
     pool: 'ModelPool',
-    judge: 'JudgeService | None',
-    retry_mgr: 'RetryManager | None',
     src_lang: str,
     tgt_lang: str,
     sem: asyncio.Semaphore,
@@ -87,36 +83,15 @@ async def _translate_xliff_pipelined(
     glossary: 'Glossary | None' = None,
     styleguide: str | None = None,
 ) -> list[_UnitTranslationResult]:
-    """A4: pipelined translate + LQA judge.
+    """Translate XLIFF units concurrently, with per-unit SOURCE_COPY retry.
 
-    Splits each unit's work into two phases:
-
-    1. **Translate phase** — calls ``pool.translate()`` while holding ``sem``.
-       This is the LLM call that actually needs to be concurrency-bounded.
-
-    2. **Judge phase** — calls ``judge.judge()`` for the translated unit,
-       WITHOUT holding ``sem``. The judge LLM call can overlap with the
-       next unit's translate, so the sem is freed up earlier.
-
-    The two phases are gathered with ``asyncio.gather``: the translate
-    phase for all units fires first, then the judge phase for all units
-    fires (in parallel with each other, and the test demonstrates overlap
-    with the last batch of translates). See slim-pipeline-hardening.md §A4
-    for the speedup rationale.
-
-    **Retry decisions are batched at the end**, not interleaved. If a
-    unit's first-pass score is below the retry threshold, the re-translate
-    happens AFTER the first-pass judge batch completes. This is a
-    deliberate ordering change from the A2 helper (where retries happen
-    inline within ``RetryManager.execute_with_retry``).
-
-    Falls back to ``_translate_units_concurrent`` if either ``judge`` or
-    ``retry_mgr`` is None (i.e. LQA disabled); in that case there is no
-    judge phase to pipeline and the A2 helper is functionally equivalent.
+    Each unit is translated while holding ``sem``; a source-copy echo is
+    retried by ``_translate_with_source_copy_retry`` (OL#306). There is no
+    LLM judge phase and no score-driven retry loop.
 
     Returns one :class:`_UnitTranslationResult` per input unit, in input
     order. Per-unit transport errors and exceptions are caught inside
-    the helpers and reflected in the result's ``status``/``warning``
+    the helper and reflected in the result's ``status``/``warning``
     fields; this coroutine itself does not raise.
     """
     from ol_xliff.pipeline import XLIFFRepairPipeline
@@ -124,23 +99,11 @@ async def _translate_xliff_pipelined(
     if repair_pipeline is None:
         repair_pipeline = XLIFFRepairPipeline()
 
-    # Without LQA there is nothing to pipeline; delegate to A2 helper.
-    if judge is None or retry_mgr is None:
-        return await _translate_units_concurrent(
-            units, pool, judge, retry_mgr,
-            src_lang, tgt_lang,
-            sem=sem, repair_pipeline=repair_pipeline, glossary=glossary,
-            styleguide=styleguide,
-        )
-
-    threshold = retry_mgr._pass_threshold
     n = len(units)
 
     # Per-unit shared state — filled by the per-unit pipeline task.
     first_pass_translations: list[str | None] = [None] * n
-    first_pass_results: list[Any] = [None] * n
     first_pass_translate_excs: list[BaseException | None] = [None] * n
-    first_pass_judge_excs: list[BaseException | None] = [None] * n
     # OL#306: translate calls actually made per unit (first call + SOURCE_COPY
     # retries).
     first_pass_calls: list[int] = [1] * n
@@ -214,9 +177,7 @@ async def _translate_xliff_pipelined(
         return translation, calls
 
     async def unit_pipeline(idx: int, unit: TranslationUnit) -> None:
-        """Translate then judge, both for one unit. Translate holds ``sem``;
-        judge runs WITHOUT the sem so it can overlap with the next unit's
-        translate (this is the A4 pipelining speedup)."""
+        """Translate one unit, holding ``sem`` for the pool call."""
         styleguide_context: str | None = None
         if styleguide:
             from ol_terminology.rag_injector import build_translate_prompt
@@ -239,95 +200,13 @@ async def _translate_xliff_pipelined(
             )
         except Exception as exc:  # expected — store exception, continue pipeline
             first_pass_translate_excs[idx] = exc
-            async with _fp_lock:
-                _fp_count[0] += 1
-                await _log_progress(_fp_count[0], n, "first-pass")
-            return
-        try:
-            first_pass_results[idx] = await judge.judge(
-                unit.source_text, first_pass_translations[idx], unit.unit_id,
-                source_lang=src_lang, target_lang=tgt_lang,
-            )
-            _score = first_pass_results[idx].judge_overall_score
-            logger.info(
-                f"XLIFF judge: unit={unit.unit_id} "
-                f"score={_score:.1f} threshold={threshold:.1f}"
-            )
-        except Exception as exc:  # expected — store exception, continue pipeline
-            first_pass_judge_excs[idx] = exc
         async with _fp_lock:
             _fp_count[0] += 1
             await _log_progress(_fp_count[0], n, "first-pass")
 
-    # === Phase 1+2 (interleaved): translate phase holds sem, judge phase
-    # runs after translate returns, freeing the sem. The next unit's
-    # translate can start as soon as the previous translate returns, so
-    # judges overlap with the next unit's translate. ===
     await asyncio.gather(*[unit_pipeline(i, u) for i, u in enumerate(units)])
 
-    # === Phase 3: identify retry units from first-pass scores ===
-    needs_retry: list[int] = []
-    for i, unit in enumerate(units):
-        if first_pass_translate_excs[i] is not None:
-            continue
-        if first_pass_judge_excs[i] is not None:
-            continue
-        result = first_pass_results[i]
-        score = getattr(result, "judge_overall_score", 0.0)
-        if score < threshold:
-            needs_retry.append(i)
-            logger.info(
-                f"XLIFF retry: unit={unit.unit_id} "
-                f"score={score:.1f} < threshold={threshold:.1f}"
-            )
-
-    # === Phase 4: re-translate + re-judge retry units AT THE END ===
-    # Retries are scheduled AFTER all first-pass translates are done.
-    # This is the A4 ordering guarantee: "re-translate happens at the
-    # end (not while other units are still translating)."
-    retry_translations: list[str | None] = [None] * n
-    retry_results: list[Any] = [None] * n
-    retry_calls: list[int] = [0] * n
-
-    if needs_retry:
-        _rt_count = [0]
-        _rt_lock = asyncio.Lock()
-        retry_n = len(needs_retry)
-        logger.info(f"Retry phase: re-translating {retry_n} low-scoring units")
-
-        async def _retry_unit_pipeline(idx: int) -> None:
-            retry_styleguide_ctx: str | None = None
-            if styleguide:
-                from ol_terminology.rag_injector import build_translate_prompt
-                retry_styleguide_ctx = build_translate_prompt(
-                    text=units[idx].source_text,
-                    src_lang=src_lang, tgt_lang=tgt_lang,
-                    style_guide=styleguide,
-                )
-            try:
-                (
-                    retry_translations[idx],
-                    retry_calls[idx],
-                ) = await _translate_with_source_copy_retry(
-                    units[idx].source_text, retry_styleguide_ctx,
-                )
-            except Exception as exc:  # expected — retry translate failed, skip
-                return
-            try:
-                retry_results[idx] = await judge.judge(
-                    units[idx].source_text, retry_translations[idx],
-                    units[idx].unit_id,
-                    source_lang=src_lang, target_lang=tgt_lang,
-                )
-            except Exception as exc:  # expected — retry judge failed, set None
-                retry_results[idx] = None
-            async with _rt_lock:
-                _rt_count[0] += 1
-                await _log_progress(_rt_count[0], retry_n, "retry")
-
-        await asyncio.gather(*[_retry_unit_pipeline(i) for i in needs_retry])
-
-    # === Phase 5: build final results with repair and warnings ===
+    # === Phase 2: build final results with repair and warnings ===
     final: list[_UnitTranslationResult] = []
     for i, unit in enumerate(units):
         untranslated = False
@@ -353,37 +232,11 @@ async def _translate_xliff_pipelined(
             # untranslated_units=0 and a fully-failed run looked green
             # (all-untranslated must still fail closed).
             untranslated = True
-        elif first_pass_judge_excs[i] is not None:
-            exc = first_pass_judge_excs[i]
-            warning = (
-                f"OL_WARN: LQA_SKIPPED "
-                f"({type(exc).__name__}: {str(exc)[:200]})"
-            )
-            # Same binding requirement as the branch above.
-            final_translation = first_pass_translations[i] or unit.source_text
-            status = "ok"
-            attempts = first_pass_calls[i]
-            copy_calls = first_pass_calls[i]
-            error_msg = None
         else:
-            first_translation = first_pass_translations[i]
-            final_translation = first_translation
+            final_translation = first_pass_translations[i]
             attempts = first_pass_calls[i]
             copy_calls = first_pass_calls[i]
             warning = None
-            if i in needs_retry and retry_results[i] is not None:
-                first_score = first_pass_results[i].judge_overall_score
-                retry_score = retry_results[i].judge_overall_score
-                if retry_score > first_score:
-                    final_translation = retry_translations[i]
-                    copy_calls = retry_calls[i]
-                if retry_score < threshold:
-                    warning = "OL_WARN: Low_Score"
-            if i in needs_retry and retry_translations[i] is not None:
-                # A retry translate was actually issued — bump attempts to
-                # reflect the call count, regardless of whether the retry
-                # produced a better score or its judge failed.
-                attempts += retry_calls[i]
             status = "ok"
             error_msg = None
 
@@ -465,21 +318,6 @@ async def _translate_xliff_async(
     src_lang = src_lang or cfg.source_lang
     tgt_lang = tgt_lang or cfg.target_lang
 
-    judge = None
-    retry_mgr = None
-    if cfg.enable_lqa:
-        from ol_lqa.judge import JudgeService
-        from ol_retry.retry import RetryManager
-        judge = JudgeService(pass_threshold=cfg.lqa_threshold, model_pool=pool)
-        retry_mgr = RetryManager(
-            max_retries=cfg.lqa_max_retries,
-            pass_threshold=cfg.lqa_threshold,
-        )
-        logger.info(
-            f"LQA enabled for XLIFF: threshold={cfg.lqa_threshold}, "
-            f"max_retries={cfg.lqa_max_retries}"
-        )
-
     parser = XliffParser()
     units = parser.parse(str(input_path))
 
@@ -495,36 +333,20 @@ async def _translate_xliff_async(
         max_xliff_concurrent = 20
     logger.info(
         f"Translating XLIFF {input_path.name}: {len(units)} units, "
-        f"max_xliff_concurrent={max_xliff_concurrent}, "
-        f"lqa={'on' if judge is not None else 'off'}"
+        f"max_xliff_concurrent={max_xliff_concurrent}"
     )
 
     warnings_per_unit: dict[str, list[str]] = {}
 
     from ol_concurrency.scheduler import ConcurrencyLimiter
     limiter = ConcurrencyLimiter(max_xliff_concurrent=max_xliff_concurrent)
-    # A4: prefer the pipelined helper when LQA is enabled. It overlaps the
-    # judge phase with the next unit's translate, freeing the sem earlier
-    # and saving ~judge_time per unit on the slim. With LQA disabled, the
-    # pipelined helper delegates to _translate_units_concurrent (no-op).
-    if judge is not None and retry_mgr is not None:
-        results = await _translate_xliff_pipelined(
-            units, pool, judge, retry_mgr,
-            src_lang, tgt_lang,
-            sem=limiter.xliff_semaphore,
-            repair_pipeline=repair_pipeline,
-            glossary=glossary,
-            styleguide=styleguide,
-        )
-    else:
-        results = await _translate_units_concurrent(
-            units, pool, judge, retry_mgr,
-            src_lang, tgt_lang,
-            sem=limiter.xliff_semaphore,
-            repair_pipeline=repair_pipeline,
-            glossary=glossary,
-            styleguide=styleguide,
-        )
+    results = await _translate_xliff_pipelined(
+        units, pool, src_lang, tgt_lang,
+        sem=limiter.xliff_semaphore,
+        repair_pipeline=repair_pipeline,
+        glossary=glossary,
+        styleguide=styleguide,
+    )
 
     total_units = len(units)
     untranslated_count = sum(1 for r in results if r.untranslated)

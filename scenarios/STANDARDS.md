@@ -68,7 +68,7 @@ Gating is **fail-closed**: `unconfigured` is never `passed`.
 ## AGENT-SURFACE
 
 Mission axis 1: validation proves every agent-facing surface — the live
-OL MCP tools (`ol_mcp.tools` registry, 21 tools) and the `ol` CLI — works
+OL MCP tools (`ol_mcp.tools` registry, 20 tools) and the `ol` CLI — works
 as an agent-user would use it: schema-shaped params accepted, structured
 JSON returned, clear parseable errors on bad input, path-security denial
 honored.
@@ -79,7 +79,7 @@ Every OL tool accepts its schema-shaped parameters, executes against the
 real surface, and returns a structured result carrying the expected keys
 — no dead tools, no shape drift between the live registry and the shipped
 behavior. OL's MCP tools take a single typed input model (e.g.
-`TranslateInput`, `JudgeInput`, `LoadGlossaryInput` from `ol_mcp.tools`)
+`TranslateInput`, `LoadGlossaryInput` from `ol_mcp.tools`)
 and return a JSON string.
 
 **How to check:** in-process call of the real `ol_mcp.tools` function
@@ -88,7 +88,7 @@ TranslateInput(content=..., source_lang="en", target_lang="zh")))`), then
 grade `success: true` + key presence against the tool's declared result
 shape (`translated` / `source_lang` / `target_lang` for
 `translate_md_text`, `output_path` / `units_processed` for
-`translate_xliff`, `judge_scores` for `judge_text`, `glossary` /
+`translate_xliff`, `glossary` /
 `term_count` for `load_glossary`). Citable as `standard:
 STANDARDS.md#tool-contract`.
 
@@ -112,7 +112,7 @@ returns opaque, stable codes (`OL_INVALID_INPUT`, `OL_PATH_DENIED`,
 with user-safe messages and no internals.
 
 **How to check:** invoke the tool with a deliberately bad input (e.g. a
-same-language pair to `judge_text`, an out-of-allowlist path to
+same-language pair to `translate_md_text`, an out-of-allowlist path to
 `load_glossary`); expect an error payload that names the code + reason
 and does NOT contain a `Traceback (most recent call last)` frame. Citable
 as `standard: STANDARDS.md#error-clarity`.
@@ -164,16 +164,9 @@ surfaced to the caller as structured warnings, never silently dropped.
 
 ### Judge threshold {#judge-threshold}
 
-`judge_text` returns a numeric overall score on the 0-100 scale plus a
-rubric breakdown (`judge_scores` with `adequacy`, `fluency`,
-`terminology_consistency`, `format_preservation`). A valid judgment run
-returns the score map with `success: true`; the LQA channel
-(`ol_lqa.judge.JudgeService`, score 0-100 with `lqa_threshold` default
-7.0) is the engine that backs the tool.
-
-**How to check:** call `judge_text` on a known en→zh pair; expect
-`"success": true` with `judge_scores` containing `adequacy`. Citable as
-`standard: STANDARDS.md#judge-threshold`.
+The LLM judge (`judge_text` / `JudgeService`) was retired 2026-12-23;
+quality is enforced by the 8 deterministic gates (see
+`#quality-gate-warnings`).
 
 ### Quality gate warnings {#quality-gate-warnings}
 
@@ -191,17 +184,8 @@ warnings fire as `OL_WARN`-style entries when a gate trips. Citable as
 
 ### LQA threshold (artifact level) {#lqa-threshold}
 
-OL's own per-unit retry/batch loop passes a unit at
-`pass_threshold = 7.0` (`ol_retry/retry.py:30`, `ol_batch/processor.py:52`).
-At artifact level the suite bar applies: the **average** LLM-judged
-translation quality over the translated artifact must be **>= 4.0/5**
-(0-5 scale), scored by `ol_lqa.judge.JudgeService` over the first <= 50
-scorable trans-units, whitespace-only targets skipped.
-
-**How to check:** per unit — `judge_overall_score >= 7.0`; artifact —
-average rescaled to /5 `>= 4.0` (artifact-level judging is executed in
-`e2e-test-suite`, per the module-scoped-standards decision). Citable as
-`standard: STANDARDS.md#lqa-threshold`.
+Per-unit LLM retry loop removed; artifact-level bar is the deterministic
+gate set + suite-level checks.
 
 ### Untranslated units {#untranslated-units}
 

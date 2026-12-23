@@ -128,7 +128,6 @@ from cli.generate_report import generate_report  # noqa: E402,F401
 from cli.inspect_config import inspect_config  # noqa: E402,F401
 from cli.init import init  # noqa: E402,F401
 from cli.doctor import doctor  # noqa: E402,F401
-from cli.judge_text import judge_text  # noqa: E402,F401
 from cli.load_glossary import load_glossary  # noqa: E402,F401
 from cli.search_tm import search_tm  # noqa: E402,F401
 from cli.translation_status import translation_status  # noqa: E402,F401
@@ -162,7 +161,6 @@ app.command(hidden=True)(add_tm_entries)
 app.command(hidden=True)(disambiguate)
 app.command(hidden=True)(generate_report)
 app.command(hidden=True)(init)
-app.command(hidden=True)(judge_text)
 app.command(hidden=True)(load_glossary)
 app.command(hidden=True)(search_tm)
 app.command(hidden=True)(translation_status)

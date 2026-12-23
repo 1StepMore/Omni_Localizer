@@ -2,7 +2,7 @@
 
 These tests target the ``_translate_units_concurrent`` helper extracted from
 ``_translate_xliff_async`` in ol_cli.py. They are pure unit tests with mocked
-``pool`` / ``judge`` objects — no real LLM, no OMNI_TEST_FAKE_LLM seam, no
+``pool`` objects — no real LLM, no OMNI_TEST_FAKE_LLM seam, no
 ConfigObject — so they run hermetically in CI.
 
 A2.1: gather identity — concurrent run produces the same per-unit results
@@ -12,7 +12,7 @@ A2.2: semaphore respect — no more than ``max_concurrent`` in-flight at any
 A2.3: unit-order preservation — output results are in input order, even
       when individual translates complete out of order.
 A2.4: per-unit exception handling — one unit's translate raises; the rest
-      still translate; the failed unit is reported with transport_error.
+      still translate; the failed unit is reported with status='exception'.
 """
 from __future__ import annotations
 
@@ -69,25 +69,6 @@ def _make_pool(translator):
     return pool
 
 
-def _make_judge(judge_fn=None):
-    """Build a mock JudgeService-like object whose ``judge`` always passes."""
-    judge = MagicMock()
-
-    async def _judge(source, target, unit_id, **_kwargs):
-        from ol_core.dataclass import EvaluationResult
-        return EvaluationResult(
-            unit_id=unit_id,
-            scorer_scores={},
-            judge_scores={"adequacy": 9.0, "fluency": 9.0},
-            format_preserved=True,
-            format_errors=[],
-            warnings=[],
-        )
-
-    judge.judge = AsyncMock(side_effect=_judge)
-    return judge
-
-
 # ---------------------------------------------------------------------------
 # A2.1 — gather identity
 # ---------------------------------------------------------------------------
@@ -113,11 +94,11 @@ class TestGatherIdentity:
 
         # Run with concurrency=10 (fully parallel) and concurrency=1 (serial).
         concurrent = await _translate_units_concurrent(
-            units, pool, None, None, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(10),
         )
         serial = await _translate_units_concurrent(
-            units, pool, None, None, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(1),
         )
 
@@ -187,7 +168,7 @@ class TestSemaphoreRespect:
         pool.translate = AsyncMock(side_effect=slow_translate)
 
         results = await _translate_units_concurrent(
-            units, pool, None, None, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(max_concurrent),
         )
 
@@ -247,7 +228,7 @@ class TestUnitOrderPreservation:
         pool.translate = AsyncMock(side_effect=ordered_translate)
 
         results = await _translate_units_concurrent(
-            units, pool, None, None, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(n_units),  # fully parallel so the sleep ordering matters
         )
 
@@ -270,15 +251,13 @@ class TestUnitOrderPreservation:
 
 class TestPerUnitExceptionHandling:
     """A2.4: a single unit's translate_fn raising must not break the rest.
-    With LQA enabled, the A8 retry wrap in ol_retry/retry.py converts the
-    exception into a RetryResult with transport_error=True, so the failed
-    unit's result has status='transport_error' and its translation falls
-    back to the OPP source. Other units translate normally."""
+    The MD helper's own except branch converts the exception into a result
+    with status='exception' and its translation falls back to the OPP
+    source. Other units translate normally."""
 
     @pytest.mark.asyncio
     async def test_xliff_translate_gather_handles_per_unit_exceptions(self):
         from ol_cli import _translate_units_concurrent
-        from ol_retry.retry import RetryManager
 
         units = [
             _make_unit("u1", "ok one"),
@@ -295,13 +274,9 @@ class TestPerUnitExceptionHandling:
 
         pool = MagicMock()
         pool.translate = AsyncMock(side_effect=translate_with_boom)
-        judge = _make_judge()
-        # RetryManager with the production default wrap (A8). One retry max
-        # so the test stays fast.
-        retry_mgr = RetryManager(max_retries=1, pass_threshold=7.0)
 
         results = await _translate_units_concurrent(
-            units, pool, judge, retry_mgr, "en", "zh",
+            units, pool, "en", "zh",
             sem=asyncio.Semaphore(5),
         )
 
@@ -320,13 +295,13 @@ class TestPerUnitExceptionHandling:
                 f"good unit {good_id!r} got translation {r.translated!r}"
             )
 
-        # The failing unit must be reported as transport_error, with
+        # The failing unit must be reported as status='exception', with
         # the OPP source as the fallback translation.
         r_fail = by_id["u3"]
-        assert r_fail.status == "transport_error", (
+        assert r_fail.status == "exception", (
             f"failing unit u3 got status={r_fail.status!r}, "
-            f"expected 'transport_error' (A8 retry wrap should convert "
-            f"the exception). error={r_fail.error!r}"
+            f"expected 'exception' (MD helper except branch should "
+            f"convert the exception). error={r_fail.error!r}"
         )
         assert r_fail.translated == "BOOM", (
             f"failing unit u3 should fall back to OPP source 'BOOM', "
@@ -378,7 +353,7 @@ class TestStyleGuideThreading:
         unit = _make_unit("u1", "Hello world")
 
         await _translate_one_unit(
-            unit, pool, None, None, "en", "zh",
+            unit, pool, "en", "zh",
             sem=asyncio.Semaphore(1),
             repair_pipeline=MagicMock(),
             styleguide=styleguide_text,
@@ -413,7 +388,7 @@ class TestStyleGuideThreading:
         unit = _make_unit("u1", "Hello world")
 
         await _translate_one_unit(
-            unit, pool, None, None, "en", "zh",
+            unit, pool, "en", "zh",
             sem=asyncio.Semaphore(1),
             repair_pipeline=MagicMock(),
             styleguide=None,

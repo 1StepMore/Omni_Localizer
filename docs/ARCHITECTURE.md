@@ -63,10 +63,9 @@ src/
 ├── ol_concurrency/            # Concurrency limiter
 │   └── scheduler.py           # ConcurrencyLimiter (md + xliff semaphores)
 │
-├── ol_lqa/                    # LQA judge
-│   └── judge.py               # JudgeService: LLM-based quality scoring
+├── ol_lqa/                    # 8 deterministic quality gates (quality_gates.py, report.py, scorer.py, stability.py)
 │
-├── ol_retry/                  # RetryManager for the LQA loop
+├── ol_retry/                  # RetryManager (retained, no longer wired to pipeline)
 ├── ol_restoration/            # A12.4 post-translate placeholder restoration
 ├── ol_post/                   # Post-processing
 │   └── punctuation.py         # normalize_to_english / normalize_to_chinese
@@ -77,7 +76,7 @@ src/
 ├── ol_logging/                # python-json-logger setup
 ├── ol_mcp/                    # MCP server
 │   ├── server.py              # stdio_server() entry (29 lines)
-│   ├── tools.py               # 21-tool registry (724 lines)
+│   ├── tools.py               # 20-tool registry (724 lines)
 │   ├── security.py            # PathValidator
 │   ├── auth.py                # shared-secret auth
 │   ├── rate_limiter.py        # token-bucket DoS guard
@@ -205,7 +204,7 @@ Shielding extracts them as opaque placeholders. The LLM only sees the surroundin
 `ModelPool` (`src/ol_pool/router.py`) is the central LLM router. It wraps a LiteLLM `Router` configured from the YAML pool, with four role groups:
 
 - **translation** — primary translation model (the designated liveness role)
-- **judging** — used by `JudgeService` for LQA
+- **judging** — reserved pool role (LLM judge retired; keep ≥2 models per schema check)
 - **restoration** — used by the A12.4 post-translate restoration step (re-asks the LLM to reinsert missing placeholders)
 - **profiling** — used by `profile_doc` (StyleGuide profiling)
 
@@ -302,14 +301,13 @@ If either is unavailable, OL degrades gracefully: translation proceeds without t
 
 `src/ol_mcp/server.py` is 29 lines on purpose: it does nothing except wire the stdio transport to the `Server` instance defined in `tools.py`. The earlier `mcp.server.fastmcp.FastMCP` was abandoned in Phase 1.4 because it swallowed the first JSON-RPC handshake on stdio; the raw `mcp.server.Server` + `stdio_server()` pattern works reliably when the subprocess is unbuffered (`python -u -m ol_mcp`, `bufsize=0`).
 
-21 tools, all in `TOOL_REGISTRY` (`src/ol_mcp/tools.py`):
+20 tools, all in `TOOL_REGISTRY` (`src/ol_mcp/tools.py`):
 (The table below lists the pipeline-critical subset; the full set is in `AGENTS.md` / `get_capabilities`.)
 
 | Tool | Input model | Returns |
 |---|---|---|
 | `translate_md_text` | `TranslateInput` | `{success, translated, warnings, source_lang, target_lang}` |
 | `translate_xliff` | `TranslateXliffInput` | `{success, output_path, units_processed, warnings}` |
-| `judge_text` | `JudgeInput` | `{success, score, reason, judge_scores, warnings}` |
 | `load_glossary` | `LoadGlossaryInput` | `{success, glossary, term_count, warnings}` |
 | `get_relevant_terms` | `GetRelevantTermsInput` | `{success, terms, count}` |
 | `search_tm` | `SearchTMInput` | `{success, matches, count}` |

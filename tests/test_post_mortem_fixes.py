@@ -2,7 +2,6 @@
 
 Covers:
 - OL-2: ModelPool.judge() handles transport errors (Timeout/RateLimitError/Auth/other)
-- OL-3: JudgeService.judge() returns EvaluationResult on model_pool errors
 - OL-4: RetryManager.execute_with_retry catches translate_fn exceptions
 - OL-5: RetryResult has judge_exception and transport_error fields
 """
@@ -14,7 +13,6 @@ import pytest
 from litellm.exceptions import AuthenticationError, RateLimitError, Timeout
 
 from ol_core.dataclass import EvaluationResult
-from ol_lqa.judge import JudgeService
 from ol_pool.router import ModelPool
 from ol_retry.retry import RetryManager, RetryResult
 
@@ -89,28 +87,6 @@ class TestModelPoolJudgeTransportErrors:
             "new_sensitive" in result.get("reason", "")
             or "unknown" in result.get("reason", "").lower()
         )
-
-
-# ============================================================
-# OL-3: JudgeService.judge() error containment
-# ============================================================
-class TestJudgeServiceErrorContainment:
-    """POST_MORTEM OL-3: judge() must not crash if model_pool.judge throws."""
-
-    @pytest.mark.asyncio
-    async def test_judge_swallows_model_pool_exception(self):
-        service = JudgeService(pass_threshold=7.0)
-        service._model_pool = MagicMock()
-        service._model_pool.judge = AsyncMock(
-            side_effect=RuntimeError("upstream blew up"),
-        )
-
-        result = await service.judge("src", "tgt", "u1", "en", "en")
-        assert isinstance(result, EvaluationResult)
-        assert result.unit_id == "u1"
-        for score in result.judge_scores.values():
-            assert score == 0
-        assert any("judge" in w.lower() for w in result.warnings)
 
 
 # ============================================================

@@ -3,9 +3,6 @@ source_lang: en
 target_lang: zh
 glossary_path: null
 max_xliff_concurrent: 5
-enable_lqa: true
-lqa_threshold: 7.0
-lqa_max_retries: 2
 # CI nightly real-LLM is intentionally disabled: the only usable key
 # (SPARK_API_KEY) is owner-local and never a repo secret (OL#183, 2026-11-11).
 # The ZHIPU provider is an explicit-use fallback, not the nightly channel.

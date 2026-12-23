@@ -160,20 +160,6 @@ class TestCacheKeyBehavioralFlags:
         )
         assert key_on != key_off
 
-    def test_cache_key_differs_when_lqa_enabled_differs(self, tmp_path):
-        from ol_cli import _cache_key
-
-        input_path = tmp_path / "in.md"
-        input_path.write_text("# Hello\n", encoding="utf-8")
-
-        key_off = _cache_key(
-            input_path, config_path=None, lqa_enabled=False,
-        )
-        key_on = _cache_key(
-            input_path, config_path=None, lqa_enabled=True,
-        )
-        assert key_off != key_on
-
     def test_cache_key_stable_for_identical_flags(self, tmp_path):
         from ol_cli import _cache_key
 
@@ -182,11 +168,11 @@ class TestCacheKeyBehavioralFlags:
 
         key_a = _cache_key(
             input_path, config_path=None, add_frontmatter=False, concurrency=5,
-            detect_language=True, lqa_enabled=False,
+            detect_language=True,
         )
         key_b = _cache_key(
             input_path, config_path=None, add_frontmatter=False, concurrency=5,
-            detect_language=True, lqa_enabled=False,
+            detect_language=True,
         )
         assert key_a == key_b
 
@@ -200,7 +186,7 @@ class TestCacheKeyBehavioralFlags:
         key_a = _cache_key(input_path, config_path=None)
         key_b = _cache_key(
             input_path, config_path=None, add_frontmatter=True, concurrency=5,
-            detect_language=True, lqa_enabled=False,
+            detect_language=True,
         )
         assert isinstance(key_a, str) and len(key_a) == 64
 

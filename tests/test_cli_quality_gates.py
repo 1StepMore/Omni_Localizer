@@ -169,7 +169,6 @@ def _make_config(disabled: bool = False, no_gates_key: bool = False) -> dict:
         "target_lang": "zh",
         "llm_pool": _MINIMAL_POOL,
         "max_md_concurrent": 1,  # Force serial path for deterministic MD output
-        "enable_lqa": False,
     }
     if no_gates_key:
         return cfg

@@ -315,25 +315,14 @@ The parser at `src/ol_xliff/parser.py` handles XLIFF 1.2 (`urn:oasis:names:tc:xl
 
 ---
 
-## 10. LQA judge never passes (`lqa_threshold` not met)
+## 10. LQA judge removed (deterministic gates only)
 
-**Symptom**
+**Status**
 
-```
-Translation retried 2 times but score stayed below 7.0; emitting best attempt.
-```
-
-**Cause**
-
-`enable_lqa: true` runs the `JudgeService` on every translation; if the score is below `lqa_threshold` (default `7.0`), it retries up to `lqa_max_retries` times. If the LLM judge is itself noisy, you can hit infinite-ish retry loops.
-
-**Fix**
-
-- Lower the threshold: `lqa_threshold: 6.0` in your config.
-- Add a better `judging` model — `glm-4.7-flash` is the primary judge; `glm-4-flash` is the fallback.
-- Disable for one-off runs: pass `--no-lqa` (or set `enable_lqa: false` in the config you're using).
-
-The retry is bounded by `lqa_max_retries`; you will not loop forever.
+The LLM judge and its score-driven auto-retry were removed on 2026-12-23.
+The 8 deterministic quality gates are the only LQA layer now. Inspect the
+`OL_WARN:` gate markers in the output, or run `ol verify-terms` for
+terminology coverage.
 
 ---
 
@@ -392,9 +381,9 @@ The full set of constraints lives in `src/ol_mcp/tools.py` (one `*Input` class p
 
 **Cause**
 
-Tool-name typo. The 21 registered tools include:
+Tool-name typo. The 20 registered tools include:
 
-`translate_md_text`, `translate_xliff`, `judge_text`, `load_glossary`, `get_relevant_terms`, `search_tm`, `batch_translate_texts`, `ping`. Note the exact names — `translate_md` (no `_text`) is the CLI subcommand, not the MCP tool.
+`translate_md_text`, `translate_xliff`, `load_glossary`, `get_relevant_terms`, `search_tm`, `batch_translate_texts`, `ping`. Note the exact names — `translate_md` (no `_text`) is the CLI subcommand, not the MCP tool.
 
 The full list is readable at runtime via the `capabilities` CLI command or the `get_capabilities` MCP tool.
 
