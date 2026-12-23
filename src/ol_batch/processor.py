@@ -17,7 +17,7 @@ from ol_logging.core import get_logger
 from ol_md.pipeline import MDRepairPipeline
 from ol_md.shield import shield_markdown, unshield_markdown
 from ol_pool.router import ModelPool
-from ol_config.gates_markers import NOT_RUN_MARKER, not_run_warning
+from ol_config.gates_markers import not_run_warning
 from ol_config.schema import QualityGateConfig
 from ol_lqa.quality_gates import run_quality_gates
 from ol_terminology.glossary import get_relevant_terms

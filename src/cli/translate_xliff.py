@@ -35,7 +35,6 @@ from cli.translate_md import (
     _build_restoration_pool,
     _load_env_for_cli,
     _load_glossary_or_none,
-    _translate_units_concurrent,
 )
 from cli._shared import (
     ExitCode,
