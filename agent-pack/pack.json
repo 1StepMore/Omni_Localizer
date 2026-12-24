@@ -17,7 +17,8 @@
     ],
     "env": {
       "MCP_ALLOWED_DIRECTORIES": "${REPO_ROOT}"
-    }
+    },
+    "opencode_protocol": "legacy"
   },
   "harnesses": [
     "opencode",
