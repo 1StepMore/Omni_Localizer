@@ -84,11 +84,8 @@ def _find_output_file(directory: Path, stem: str, extensions: list[str]) -> Path
 @_register_tool(
     "translate_file",
     TranslateFileInput,
-    "Translate a document file end-to-end (OPP → OL → ORF). Shells out to "
-    "opp, ol, and orf CLIs. Manages a tempdir for intermediate files. "
-    "On success, the tempdir is cleaned up (unless keep_temp=True). "
-    "On failure, the tempdir is preserved for debugging. "
-    "Responds with the final output path and pipeline metadata.",
+    "Translate a document file end-to-end (OPP→OL→ORF) via CLI subprocesses; "
+    "tempdir cleaned on success unless keep_temp.",
 )
 @mcp_error_boundary
 async def translate_file(params: TranslateFileInput) -> str:

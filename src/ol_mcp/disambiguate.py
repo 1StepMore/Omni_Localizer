@@ -22,9 +22,8 @@ from ol_mcp.tools import (
 @_register_tool(
     "disambiguate",
     DisambiguateInput,
-    "Resolve polysemous terms in text using context-aware confidence-based "
-    "selection from a glossary. Confidence-based only (no LLM); for LLM-based "
-    "disambiguation, call the Python API directly with a model_pool.",
+    "Resolve polysemous terms from a glossary using context-aware confidence (no LLM); "
+    "LLM mode via Python API with model_pool.",
 )
 @mcp_error_boundary
 async def disambiguate(params: DisambiguateInput) -> str:

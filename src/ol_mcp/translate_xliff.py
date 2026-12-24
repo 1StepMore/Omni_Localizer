@@ -448,7 +448,7 @@ async def translate_xliff(params: TranslateXliffInput) -> str:
 @_register_tool(
     "get_translation_status",
     GetTranslationStatusInput,
-    "Poll the status of an async translation task by request_id.",
+    "Poll an async translation task by request_id.",
 )
 @mcp_error_boundary
 async def get_translation_status(params: GetTranslationStatusInput) -> str:

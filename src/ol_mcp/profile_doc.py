@@ -25,9 +25,8 @@ from ol_mcp.tools import (
 @_register_tool(
     "profile_doc",
     ProfileDocInput,
-    "Profile a document's writing style using an LLM. "
-    "Returns a StyleGuide (tone, register, target_audience, key_conventions, "
-    "vocabulary, avoid, summary). Uses an in-process cache for repeated calls.",
+    "Profile writing style via LLM; returns a StyleGuide (tone, register, audience, "
+    "conventions, vocabulary, avoid); cached in-process.",
 )
 @mcp_error_boundary
 async def profile_doc(params: ProfileDocInput) -> str:

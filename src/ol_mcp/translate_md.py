@@ -239,7 +239,7 @@ async def _run_translate_md_async(
 @_register_tool(
     "translate_md_text",
     TranslateInput,
-    "Translate markdown text directly without file I/O.",
+    "Translate markdown text (no file I/O).",
 )
 @mcp_error_boundary
 async def translate_md_text(params: TranslateInput) -> str:

@@ -21,7 +21,7 @@ from ol_mcp.tools import (
 @_register_tool(
     "extract_terms",
     ExtractTermsInput,
-    "Extract key terms from source texts using YAKE. ML deps required: pip install omni-localizer[ml].",
+    "Extract key terms (YAKE); needs ML deps: pip install omni-localizer[ml].",
 )
 @mcp_error_boundary
 async def extract_terms(params: ExtractTermsInput) -> str:
