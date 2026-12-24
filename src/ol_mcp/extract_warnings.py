@@ -28,8 +28,7 @@ from ol_mcp.tools import (
 @_register_tool(
     "extract_warnings",
     ExtractWarningsInput,
-    "Read a file (MD or XLIFF) and extract OL warning markers as structured "
-    "WarningEntry objects. Use the result directly with generate_report."
+    "Extract OL warning markers from MD/XLIFF as WarningEntry objects (feed to generate_report).",
 )
 @mcp_error_boundary
 async def extract_warnings(params: ExtractWarningsInput) -> str:

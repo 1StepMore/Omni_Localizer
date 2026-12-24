@@ -24,9 +24,8 @@ from ol_mcp.tools import (
 @_register_tool(
     "shield_md_text",
     ShieldMdInput,
-    "Replace code/links/math/HTML/images in markdown with [OL:TYPE:NNNN] placeholders. "
-    "Use before any LLM call to protect content from translation. "
-    "Returns shielded_text and a shield_map for restoration.",
+    "Shield code/links/math/HTML/images as [OL:TYPE:NNNN] placeholders; returns "
+    "shielded_text + shield_map. Run before LLM calls.",
 )
 @mcp_error_boundary
 async def shield_md_text(params: ShieldMdInput) -> str:
@@ -55,8 +54,7 @@ async def shield_md_text(params: ShieldMdInput) -> str:
 @_register_tool(
     "unshield_md_text",
     UnshieldMdInput,
-    "Restore [OL:TYPE:NNNN] placeholders in markdown text using the shield_map "
-    "from a prior shield_md_text call.",
+    "Restore [OL:...] placeholders using a prior shield_map.",
 )
 @mcp_error_boundary
 async def unshield_md_text(params: UnshieldMdInput) -> str:

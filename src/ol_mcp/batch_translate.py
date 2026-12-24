@@ -36,7 +36,7 @@ from ol_terminology.rag_injector import build_translate_prompt
 @_register_tool(
     "batch_translate_texts",
     BatchTranslateInput,
-    "Translate multiple texts in parallel.",
+    "Translate texts in parallel.",
 )
 @mcp_error_boundary
 async def batch_translate_texts(params: BatchTranslateInput) -> str:

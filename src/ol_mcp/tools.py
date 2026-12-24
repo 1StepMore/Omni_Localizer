@@ -167,138 +167,134 @@ def _register_tool(
 # ---------------------------------------------------------------------------
 
 
+# Shared MCP auth field description (kept short — MCP surface tax).
+_MCP_AUTH_DESC = "MCP auth secret (MCP_SHARED_SECRET)"
+
+
 class TranslateInput(BaseModel):
     """Input for translate_md_text."""
 
-    content: str = Field(description="Markdown text to translate")
-    source_lang: str = Field(description="Source language code (e.g. en, zh, ja)")
-    target_lang: str = Field(description="Target language code")
-    glossary_path: str | None = Field(default=None, description="Path to JSON glossary file")
-    config_path: str | None = Field(default=None, description="Path to LLM config")
-    add_frontmatter: bool = Field(default=False, description="Add YAML frontmatter to output")
+    content: str = Field(description="Markdown text")
+    source_lang: str = Field(description="Source language")
+    target_lang: str = Field(description="Target language")
+    glossary_path: str | None = Field(default=None, description="JSON glossary file")
+    config_path: str | None = Field(default=None, description="LLM config path")
+    add_frontmatter: bool = Field(default=False, description="Add YAML frontmatter")
     glossary_max_terms: int = Field(
         default=5, ge=1, le=50,
-        description="Max relevant glossary terms per unit (CLI: --glossary-max-terms)",
+        description="Max glossary terms per unit",
     )
     no_glossary: bool = Field(
         default=False,
-        description="Disable glossary injection even if glossary_path is set (CLI: --no-glossary)",
+        description="Disable glossary injection",
     )
     no_restoration: bool = Field(
         default=False,
-        description="Skip the A12.4 post-translation placeholder restoration (CLI: --no-restoration)",
+        description="Skip placeholder restoration",
     )
     styleguide_path: str | None = Field(
         default=None,
-        description="Path to a StyleGuide JSON file (output of ol profile-doc). "
-                    "Style rules are injected into the translation prompt.",
+        description="StyleGuide JSON path (ol profile-doc)",
     )
     no_styleguide: bool = Field(
         default=False,
-        description="Skip StyleGuide injection even if styleguide_path is set.",
+        description="Skip StyleGuide injection",
     )
     polish: bool = Field(
         default=False,
-        description="After translation, run a lightweight consistency pass "
-                    "to fix cross-unit inconsistencies.",
+        description="Consistency pass after translation",
     )
     no_quality_gates: bool = Field(
         default=False,
-        description="Deliberately skip the post-translation quality gates. The response "
-                    "reports quality_gates.status='skipped' so the skip is visible to the "
-                    "caller and distinguishable from the gates failing to run (issue #115).",
+        description="Skip quality gates; response status='skipped'",
     )
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
     traceparent: str | None = Field(
         default=None,
-        description="Optional W3C Trace Context traceparent header to make this OL span a child of an upstream trace (e.g. from OPP extract_document).",
+        description="W3C traceparent",
     )
     async_mode: bool = Field(
         default=False,
-        description="If True, return immediately with a request_id and run translation in background. Poll via get_translation_status.",
+        description="Return request_id; translate in background",
     )
 
 
 class LoadGlossaryInput(BaseModel):
     """Input for load_glossary."""
 
-    path: str = Field(description="Path to JSON glossary file")
+    path: str = Field(description="JSON glossary file")
     config_dir: str | None = Field(default=None, description="Base dir for relative paths")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class GetRelevantTermsInput(BaseModel):
     """Input for get_relevant_terms."""
 
-    text: str = Field(description="Source text to match against")
-    glossary: dict[str, dict[str, Any]] = Field(description="Glossary dict from load_glossary")
-    top_k: int = Field(default=5, description="Maximum terms to return")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    text: str = Field(description="Source text")
+    glossary: dict[str, dict[str, Any]] = Field(description="Glossary dict (from load_glossary)")
+    top_k: int = Field(default=5, description="Max terms to return")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class SearchTMInput(BaseModel):
     """Input for search_tm."""
 
-    source_text: str = Field(description="Text to search for in TM")
-    tmx_path: str = Field(description="Path to .tmx translation memory file")
-    threshold: float = Field(default=0.85, description="Minimum similarity threshold (0-1)")
-    source_lang: str = Field(default="en", description="Source language code (OL#8: required for language-pair filtering)")
-    target_lang: str = Field(default="zh", description="Target language code (OL#8: required for language-pair filtering)")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    source_text: str = Field(description="Text to search")
+    tmx_path: str = Field(description="TMX file path")
+    threshold: float = Field(default=0.85, description="Min similarity (0-1)")
+    source_lang: str = Field(default="en", description="Source language")
+    target_lang: str = Field(default="zh", description="Target language")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class BatchTranslateInput(BaseModel):
     """Input for batch_translate_texts."""
 
-    texts: list[str] = Field(description="List of markdown texts to translate")
-    source_lang: str = Field(description="Source language code")
-    target_lang: str = Field(description="Target language code")
-    glossary_path: str | None = Field(default=None, description="Path to JSON glossary")
+    texts: list[str] = Field(description="Markdown texts to translate")
+    source_lang: str = Field(description="Source language")
+    target_lang: str = Field(description="Target language")
+    glossary_path: str | None = Field(default=None, description="JSON glossary file")
     concurrency: int = Field(default=5, description="Max parallel translations")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class TranslateXliffInput(BaseModel):
     """Input for translate_xliff."""
 
-    input_path: str = Field(description="Path to input XLIFF file")
-    output_path: str | None = Field(default=None, description="Path to output XLIFF file. None = overwrite source (with warning)")
-    source_lang: str = Field(default="zh", description="Source language code")
-    target_lang: str = Field(default="en", description="Target language code")
-    glossary_path: str | None = Field(default=None, description="Path to JSON glossary file")
+    input_path: str = Field(description="Input XLIFF path")
+    output_path: str | None = Field(default=None, description="Output XLIFF path; None = overwrite source")
+    source_lang: str = Field(default="zh", description="Source language")
+    target_lang: str = Field(default="en", description="Target language")
+    glossary_path: str | None = Field(default=None, description="JSON glossary file")
     styleguide_path: str | None = Field(
         default=None,
-        description="Path to a StyleGuide JSON file (output of ol profile-doc). "
-                    "Style rules are injected into the translation prompt.",
+        description="StyleGuide JSON path (ol profile-doc)",
     )
     polish: bool = Field(
         default=False,
-        description="After translation, run a lightweight consistency pass "
-                    "to fix cross-unit inconsistencies.",
+        description="Consistency pass after translation",
     )
-    config_path: str | None = Field(default=None, description="Path to LLM config")
+    config_path: str | None = Field(default=None, description="LLM config path")
     no_quality_gates: bool = Field(
         default=False,
-        description="Deliberately skip the post-translation quality gates. The response "
-                    "reports quality_gates.status='skipped' so the skip is visible to the "
-                    "caller and distinguishable from the gates failing to run (issue #115).",
+        description="Skip quality gates; response status='skipped'",
     )
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
     traceparent: str | None = Field(
         default=None,
-        description="Optional W3C Trace Context traceparent header to make this OL span a child of an upstream trace (e.g. from OPP extract_document).",
+        description="W3C traceparent",
     )
     async_mode: bool = Field(
         default=False,
-        description="If True, return immediately with a request_id and run translation in background. Poll via get_translation_status.",
+        description="Return request_id; translate in background",
     )
 
 
 class GetTranslationStatusInput(BaseModel):
     """Input for get_translation_status."""
 
-    request_id: str = Field(description="The request_id returned by an async translation call")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    request_id: str = Field(description="request_id from an async call")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 # ---------------------------------------------------------------------------
@@ -309,50 +305,47 @@ class GetTranslationStatusInput(BaseModel):
 class ExtractTermsInput(BaseModel):
     """Input for extract_terms."""
 
-    texts: list[str] = Field(description="Source texts to extract terms from")
+    texts: list[str] = Field(description="Source texts")
     top_n: int = Field(default=20, ge=1, le=100, description="Max terms to return")
     language: str | None = Field(
         default=None,
-        description="Language hint: auto (None, default), en, zh, ja. "
-                    "If None, the language is detected from the input text. "
-                    "Otherwise, the value is passed directly to YAKE.",
+        description="Language hint: auto (None), en, zh, ja. None = detect from text.",
     )
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class ExtractWarningsInput(BaseModel):
     """Input for extract_warnings."""
 
-    file_path: str = Field(description="Path to file to scan for warning markers (MD or XLIFF)")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    file_path: str = Field(description="MD or XLIFF file path")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class TranslateFileInput(BaseModel):
     """Input for translate_file (Issue #37: file-based OPP→OL→ORF end-to-end)."""
 
-    file_path: str = Field(description="Path to source document file (DOCX, PPTX, etc.)")
-    source_lang: str = Field(description="Source language code (e.g. en, zh, ja)")
-    target_lang: str = Field(description="Target language code")
+    file_path: str = Field(description="Source document path (DOCX, PPTX…)")
+    source_lang: str = Field(description="Source language (e.g. en, zh)")
+    target_lang: str = Field(description="Target language")
     output_format: str = Field(
-        default="docx", description="Target output format for ORF backfill (e.g. docx, pptx, html)"
+        default="docx", description="ORF backfill output format (docx, pptx, html)"
     )
     output_dir: str | None = Field(
-        default=None, description="Output directory (default: input file parent)"
+        default=None, description="Output dir (default: input parent)"
     )
     pipeline: str | None = Field(
-        default=None, description="Force pipeline: 'md' or 'xliff' (default: auto-detect)"
+        default=None, description="Force 'md' or 'xliff' (default: auto)"
     )
-    glossary_path: str | None = Field(default=None, description="Path to glossary JSON file")
-    config_path: str | None = Field(default=None, description="Path to OL config YAML file")
-    keep_temp: bool = Field(default=False, description="Keep temp files on success for debugging")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth")
-    traceparent: str | None = Field(default=None, description="W3C Trace Context traceparent")
+    glossary_path: str | None = Field(default=None, description="JSON glossary file")
+    config_path: str | None = Field(default=None, description="OL config YAML path")
+    keep_temp: bool = Field(default=False, description="Keep temp files on success")
+    shared_secret: str | None = Field(default=None, description="MCP auth secret")
+    traceparent: str | None = Field(default=None, description="W3C traceparent")
     timeout: int = Field(
         default=300,
         ge=1,
         le=3600,
-        description="Subprocess timeout in seconds for each pipeline step (opp, ol, orf). "
-                    "Default 300s (5 min). Max 3600s (1 hour).",
+        description="Per-step subprocess timeout (s); default 300, max 3600",
     )
 
 
@@ -361,31 +354,31 @@ class TMEntry(BaseModel):
 
     source: str = Field(description="Source text")
     target: str = Field(description="Target translation")
-    source_lang: str = Field(description="Source language code (e.g. 'en')")
-    target_lang: str = Field(description="Target language code (e.g. 'zh')")
+    source_lang: str = Field(description="Source language (e.g. 'en')")
+    target_lang: str = Field(description="Target language (e.g. 'zh')")
 
 
 class TMAddInput(BaseModel):
     """Input for add_tm_entries."""
 
-    tmx_path: str = Field(description="Path to .tmx file (created if missing)")
-    entries: list[TMEntry] = Field(description="List of translation entries to add")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    tmx_path: str = Field(description="TMX file path (created if missing)")
+    entries: list[TMEntry] = Field(description="Translation entries to add")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class ShieldMdInput(BaseModel):
     """Input for shield_md_text."""
 
-    content: str = Field(description="Markdown text to shield")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    content: str = Field(description="Markdown text")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class UnshieldMdInput(BaseModel):
     """Input for unshield_md_text."""
 
-    content: str = Field(description="Translated markdown containing [OL:...] markers")
-    shield_map: dict[str, str] = Field(description="shield_map from prior shield_md_text call")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    content: str = Field(description="Translated markdown with [OL:...] markers")
+    shield_map: dict[str, str] = Field(description="shield_map from shield_md_text")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class WarningEntryDict(BaseModel):
@@ -414,67 +407,67 @@ class ModelCostEntryDict(BaseModel):
 class GenerateReportInput(BaseModel):
     """Input for generate_report."""
 
-    output_dir: str = Field(description="Directory to write report.html and report.csv into")
-    job_id: str = Field(description="Job identifier (used in report filenames)")
-    force: bool = Field(default=False, description="Overwrite existing report files")
+    output_dir: str = Field(description="Dir for report.html/report.csv")
+    job_id: str = Field(description="Job id (report filenames)")
+    force: bool = Field(default=False, description="Overwrite existing reports")
     warnings: list[WarningEntryDict] = Field(default_factory=list, description="Warning entries")
     model_costs: list[ModelCostEntryDict] = Field(default_factory=list, description="Model cost entries")
     config_dir: str | None = Field(default=None, description="Base dir for relative paths")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class InspectConfigInput(BaseModel):
     """Input for inspect_config."""
 
-    config_path: str | None = Field(default=None, description="Path to YAML config (defaults to OL_CONFIG_PATH or config/default.yaml)")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    config_path: str | None = Field(default=None, description="YAML config path (default: OL_CONFIG_PATH or config/default.yaml)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class DisambiguateInput(BaseModel):
     """Input for disambiguate."""
 
-    text: str = Field(description="Source text containing terms to disambiguate")
-    glossary: dict[str, dict[str, Any]] = Field(description="Glossary dict from load_glossary")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)")
+    text: str = Field(description="Source text")
+    glossary: dict[str, dict[str, Any]] = Field(description="Glossary dict (from load_glossary)")
+    shared_secret: str | None = Field(default=None, description=_MCP_AUTH_DESC)
 
 
 class VerifyTermsInput(BaseModel):
     """Input for verify_terms."""
 
     source: str = Field(description="Original source text")
-    target: str = Field(description="Translated target text to verify")
+    target: str = Field(description="Translated target text")
     glossary: dict[str, dict[str, Any]] | None = Field(
         default=None,
-        description="Inline glossary dict (e.g. from load_glossary). Mutually exclusive with glossary_path.",
+        description="Inline glossary dict (from load_glossary); overrides glossary_path",
     )
     glossary_path: str | None = Field(
         default=None,
-        description="Path to JSON glossary file. If both glossary and glossary_path are given, glossary takes precedence.",
+        description="JSON glossary path",
     )
     confidence_threshold: float = Field(
         default=0.7,
         ge=0.0, le=1.0,
-        description="Minimum glossary term confidence to include in main checks (0-1)",
+        description="Min term confidence for main checks (0-1)",
     )
-    source_lang: str = Field(default="en", description="Source language code")
-    target_lang: str = Field(default="zh", description="Target language code")
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth")
+    source_lang: str = Field(default="en", description="Source language")
+    target_lang: str = Field(default="zh", description="Target language")
+    shared_secret: str | None = Field(default=None, description="MCP auth secret")
 
 
 class ProfileDocInput(BaseModel):
     """Input for profile_doc."""
 
-    content: str = Field(description="Document content to profile")
-    source_lang: str = Field(default="en", description="Source language code (e.g. 'en', 'zh', 'ja')")
+    content: str = Field(description="Document content")
+    source_lang: str = Field(default="en", description="Source language (e.g. 'en', 'zh')")
     config_path: str | None = Field(
         default=None,
-        description="Path to OL YAML config (default: OL_CONFIG_PATH or config/default.yaml)",
+        description="OL YAML config path",
     )
     use_cache: bool = Field(
         default=True,
-        description="Use the in-process profile cache (default: True)",
+        description="Use the in-process profile cache",
     )
-    shared_secret: str | None = Field(default=None, description="Shared secret for MCP auth")
+    shared_secret: str | None = Field(default=None, description="MCP auth secret")
 
 
 # ---------------------------------------------------------------------------
@@ -533,7 +526,7 @@ async def _ping(auth_token: str | None = None) -> str:
 TOOL_REGISTRY["ping"] = (
     _ping,
     None,
-    "Health check endpoint.",
+    "Health check.",
 )
 
 
@@ -562,7 +555,7 @@ def _tool_input_schema(input_model: type[BaseModel] | None) -> dict[str, Any]:
         "properties": {
             "auth_token": {
                 "type": "string",
-                "description": "Shared secret for MCP auth (required if MCP_SHARED_SECRET env var is set)",
+                "description": _MCP_AUTH_DESC,
             },
         },
         "required": [],
@@ -742,8 +735,7 @@ from ol_mcp.profile_doc import profile_doc  # noqa: E402, F401
 TOOL_REGISTRY["get_capabilities"] = (
     get_capabilities,
     None,
-    "Return OL module capabilities: roles, language pairs, available tools. "
-    "Use this to discover what the server can do at runtime.",
+    "Return OL capabilities: roles, language pairs, tools.",
 )
 
 # The TOOL_REGISTRY is now populated with all tools.

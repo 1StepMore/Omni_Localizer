@@ -26,7 +26,7 @@ from ol_terminology.glossary import get_relevant_terms as _get_relevant_terms, l
 @_register_tool(
     "load_glossary",
     LoadGlossaryInput,
-    "Load a JSON glossary file for use in translation.",
+    "Load a JSON glossary.",
 )
 @mcp_error_boundary
 async def load_glossary(params: LoadGlossaryInput) -> str:
@@ -75,7 +75,7 @@ async def load_glossary(params: LoadGlossaryInput) -> str:
 @_register_tool(
     "get_relevant_terms",
     GetRelevantTermsInput,
-    "Extract relevant glossary terms for a given text.",
+    "Extract relevant glossary terms.",
 )
 @mcp_error_boundary
 async def get_relevant_terms(params: GetRelevantTermsInput) -> str:

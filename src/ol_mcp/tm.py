@@ -24,7 +24,7 @@ from ol_tm.service import TMService
 @_register_tool(
     "search_tm",
     SearchTMInput,
-    "Search translation memory for similar past translations.",
+    "Search TM for similar translations.",
 )
 @mcp_error_boundary
 async def search_tm(params: SearchTMInput) -> str:

@@ -23,8 +23,7 @@ from ol_mcp.tools import (
 @_register_tool(
     "add_tm_entries",
     TMAddInput,
-    "Add translation entries to a TMX file. Creates the file if it doesn't exist. "
-    "ML deps required for embedding-based features: pip install omni-localizer[ml].",
+    "Add TMX entries (file created if missing); embeddings need ML deps: pip install omni-localizer[ml].",
 )
 @mcp_error_boundary
 async def add_tm_entries(params: TMAddInput) -> str:

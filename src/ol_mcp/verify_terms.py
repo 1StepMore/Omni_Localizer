@@ -27,10 +27,8 @@ from ol_mcp.tools import (
 @_register_tool(
     "verify_terms",
     VerifyTermsInput,
-    "Verify glossary term usage in translated content. "
-    "With glossary: checks each term's verified translation appears in target. "
-    "Without glossary: detects inconsistent translations across sentences. "
-    "Returns a JSON report with verified/mismatches/absent/inconsistencies/low_confidence lists.",
+    "Verify glossary terms in translations; returns "
+    "verified/mismatches/absent/inconsistencies/low_confidence lists.",
 )
 @mcp_error_boundary
 async def verify_terms(params: VerifyTermsInput) -> str:

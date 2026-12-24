@@ -23,9 +23,7 @@ from ol_mcp.tools import (
 @_register_tool(
     "generate_report",
     GenerateReportInput,
-    "Generate HTML and CSV quality reports from translation warnings and model costs. "
-    "Writes report.html and report.csv to output_dir/<job_id>_*. "
-    "Set force=true to overwrite existing reports.",
+    "Write HTML/CSV reports (warnings, model costs) to output_dir/<job_id>_*; force=true overwrites.",
 )
 @mcp_error_boundary
 async def generate_report(params: GenerateReportInput) -> str:

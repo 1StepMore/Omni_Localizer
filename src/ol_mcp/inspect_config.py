@@ -47,9 +47,7 @@ def _looks_safe_base_url(url: str | None) -> bool:
 @_register_tool(
     "inspect_config",
     InspectConfigInput,
-    "Inspect OL configuration: models, paths, LQA settings. "
-    "All API keys and base_urls with hardcoded tokens are REDACTED. "
-    "Use to discover what's configured without reading the file directly.",
+    "Inspect OL config (models, paths, LQA); keys and hardcoded-token base_urls redacted.",
 )
 @mcp_error_boundary
 async def inspect_config(params: InspectConfigInput) -> str:
