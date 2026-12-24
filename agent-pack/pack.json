@@ -1,0 +1,26 @@
+{
+  "schema": "agent-pack/1",
+  "name": "ol",
+  "version": "1.0.0",
+  "description": "Omni_Localizer — one portable agent pack: entry doc + skills (progressive disclosure) + MCP server config.",
+  "entry": {
+    "read_first": "AGENTS.md",
+    "skills_dir": ".opencode/skills"
+  },
+  "mcp": {
+    "name": "ol",
+    "transport": "stdio",
+    "command": [
+      "python3",
+      "-m",
+      "ol_mcp.server"
+    ],
+    "env": {
+      "MCP_ALLOWED_DIRECTORIES": "${REPO_ROOT}"
+    }
+  },
+  "harnesses": [
+    "opencode",
+    "codebuddy"
+  ]
+}
