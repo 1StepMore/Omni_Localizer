@@ -32,6 +32,7 @@ from ol_terminology.coverage import (
     compute_coverage_stats,
     format_coverage_report,
 )
+from ol_terminology.unification import unify_glossary_terms
 
 __all__ = [
     "Glossary",          # NEW v1 dataclass-based API (PR12)
@@ -47,4 +48,5 @@ __all__ = [
     "CoverageStats",
     "compute_coverage_stats",
     "format_coverage_report",
+    "unify_glossary_terms",
 ]

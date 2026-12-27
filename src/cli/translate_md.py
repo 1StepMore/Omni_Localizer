@@ -710,6 +710,23 @@ async def _translate_md_async(
         getattr(repaired, "untranslated_unit_ids", []) or []
     )
 
+    # #328: enforce the glossary on the translated document. The glossary is
+    # injected into the prompt, but the model can still mix renderings of the
+    # same term (``Meridian Robotics`` vs ``子午线机器人公司``, ``千克`` vs
+    # ``公斤``); rewrite every non-canonical form to the canonical target.
+    if glossary is not None and repaired:
+        from ol_terminology.unification import unify_glossary_terms
+
+        repaired = unify_glossary_terms(str(repaired), glossary)
+
+    # #328: drop OPP figure/paragraph anchors (``#46``) that were standalone
+    # lines in the source. This runs after unshield (the repair step sees the
+    # still-shielded ``[OL:TOKEN:NNNN]`` form), against the unshielded source.
+    if repaired:
+        from ol_post.cleanup import strip_reference_placeholders
+
+        repaired = strip_reference_placeholders(str(repaired), original_text)
+
     if polish:
         from ol_xliff.polish import polish_md_text
         repaired = await polish_md_text(repaired, src_lang, tgt_lang, pool)
