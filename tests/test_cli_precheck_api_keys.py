@@ -131,6 +131,33 @@ def test_config_without_env_refs_returns(tmp_path, monkeypatch):
     assert precheck_api_keys(str(_write_config(tmp_path, NO_ENV_REF_YAML))) is None
 
 
+MIXED_YAML = """\
+project_id: test
+llm_pool:
+  translation:
+    - provider: openai
+      model: Qwen4-35B-A3B
+      priority: 1
+      role: translation
+      api_key: ${AMD_API_KEY}
+      base_url: "https://developer.amd.com.cn/radeon/api/v1"
+    - provider: openai
+      model: deepseek-v4.1-flash
+      priority: 2
+      role: translation
+      api_key: zen-proxy-local
+      base_url: "http://127.0.0.1:8787/v1"
+"""
+
+
+def test_mixed_unset_env_and_literal_key_proceeds(tmp_path, monkeypatch):
+    """An unset ${VAR} alongside a literal api_key must not fail the precheck."""
+    _isolate_env(monkeypatch)
+    cfg = _write_config(tmp_path, MIXED_YAML)
+
+    assert precheck_api_keys(str(cfg)) is None
+
+
 def test_run_real_llm_bypasses(tmp_path, monkeypatch, capsys):
     """OMNI_RUN_REAL_LLM=1 still bypasses the precheck."""
     _isolate_env(monkeypatch)
