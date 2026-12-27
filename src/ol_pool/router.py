@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 import pybreaker
 
 from ol_pool.prompts import render_prompt
+from ol_post.cleanup import strip_llm_residue
 
 
 # ULTRAREADY-FIX (2026-06-08): real E2E run discovered that MiniMax
@@ -1221,6 +1222,16 @@ class ModelPool:
                 f"Stripped {len(raw) - len(translated)} chars of "
                 f"chain-of-thought from LLM output"
             )
+        # #328: strip non-delimited reasoning / instruction residue
+        # (``Output only translation.``, ``Let me produce final translation.``,
+        # ``Wait — …``) that the think-block stripper cannot see.
+        residue_free = strip_llm_residue(translated)
+        if residue_free != translated:
+            _logger.debug(
+                f"Stripped {len(translated) - len(residue_free)} chars of "
+                f"LLM reasoning/instruction residue from output"
+            )
+        translated = residue_free
         no_markdown = _strip_markdown_emphasis(translated)
         if no_markdown != translated:
             _logger.debug(

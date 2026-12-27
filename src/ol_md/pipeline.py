@@ -5,6 +5,10 @@ from ol_md.repair import (
     level4_safe_fallback,
 )
 from ol_md.shield import _key_to_marker
+from ol_post.cleanup import (
+    repair_mixed_script_tokens,
+    restore_flattened_tables,
+)
 
 
 class MDRepairPipeline:
@@ -63,6 +67,17 @@ class MDRepairPipeline:
         cleaned, modified = level1_regex_clean(current_text)
         if modified:
             current_text = cleaned
+
+        # #328: deterministic, source-aware structural cleanups. These run
+        # before the shield-completeness cascade so they also apply to units
+        # that carry no shielded content (a table, a prose paragraph).
+        #   * restore a table the model flattened (skeleton comes from source)
+        #   * revert a partly-translated mixed-script token to its source form
+        # (Bare ``#NN`` reference anchors are dropped at the document level in
+        # the CLI/MCP paths, after unshield, where the unshielded source is
+        # available.)
+        current_text = restore_flattened_tables(current_text, original_text)
+        current_text = repair_mixed_script_tokens(current_text, original_text)
 
         if self.is_complete(current_text, shield_map):
             return current_text

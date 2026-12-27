@@ -135,6 +135,19 @@ async def _translate_single(
         # dropped to avoid polluting the output.
         repaired = _dedup_b64_image_refs(repaired)
 
+        # #328: enforce the glossary post-translation (the prompt injection
+        # alone cannot stop the model from mixing renderings of one term).
+        if glossary and not no_glossary:
+            from ol_terminology.unification import unify_glossary_terms
+
+            repaired = unify_glossary_terms(repaired, glossary)
+
+        # #328: drop OPP figure/paragraph anchors (``#46``) that were
+        # standalone lines in the source.
+        from ol_post.cleanup import strip_reference_placeholders
+
+        repaired = strip_reference_placeholders(repaired, content)
+
         if polish:
             from ol_xliff.polish import polish_md_text
             repaired = await polish_md_text(repaired, source_lang, target_lang, pool)
