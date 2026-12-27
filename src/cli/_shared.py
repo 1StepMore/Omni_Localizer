@@ -135,6 +135,36 @@ def _apply_fake_llm_seam() -> None:
 
 
 _ENV_VAR_RE = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
+_API_KEY_LINE_RE = re.compile(r"^\s*(?:-\s*)?api_key\s*:\s*(.*?)\s*$")
+
+
+def _has_literal_api_key(text: str) -> bool:
+    """Return True when any model's ``api_key`` is a non-empty literal.
+
+    A literal (e.g. ``zen-proxy-local`` for a local proxy) contains no
+    ``${`` interpolation, so it needs no env var and the pool has a
+    usable model. Comment lines are ignored; surrounding quotes and an
+    inline ``#`` comment are stripped before the emptiness check.
+    """
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("#"):
+            continue
+        match = _API_KEY_LINE_RE.match(line)
+        if not match:
+            continue
+        value = match.group(1)
+        if not value:
+            continue
+        if value[0] in ("'", '"'):
+            quote = value[0]
+            end = value.find(quote, 1)
+            value = value[1:end] if end != -1 else value[1:]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if value and "${" not in value:
+            return True
+    return False
 
 
 def precheck_api_keys(config_path: str | None) -> None:
@@ -193,6 +223,11 @@ def precheck_api_keys(config_path: str | None) -> None:
             continue
         required.update(_ENV_VAR_RE.findall(line))
     if not required:
+        return
+
+    # A literal api_key (non-empty, no ${...}) is a usable pool key on
+    # its own — same OR semantics as doctor's BYOK check.
+    if _has_literal_api_key(text):
         return
 
     # A var present but set to "" counts as absent (matches
