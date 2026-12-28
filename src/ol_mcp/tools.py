@@ -60,9 +60,17 @@ def _error_response(code: str, message: str, **extra: Any) -> dict:
     Shape: ``{success: false, error: {code, message}}`` plus backward-compat
     top-level ``error_code`` and ``message`` fields.
     """
+    from ol_mcp._errors import fix_hint_for
+
+    fix_hint, retryable = fix_hint_for(code)
     resp: dict[str, Any] = {
         "success": False,
-        "error": {"code": code, "message": message},
+        "error": {
+            "code": code,
+            "message": message,
+            "fix_hint": fix_hint,
+            "retryable": retryable,
+        },
         "error_code": code,
         "message": message,
     }

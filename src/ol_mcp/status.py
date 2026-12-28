@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 
+from ol_mcp._errors import fix_hint_for
 from ol_mcp.task_tracker import TaskTracker
 
 
@@ -13,11 +14,14 @@ def get_translation_status(request_id: str, tracker: TaskTracker) -> str:
     """
     task = tracker.get_task(request_id)
     if task is None:
+        fix_hint, retryable = fix_hint_for("NOT_FOUND")
         return json.dumps({
             "success": False,
             "error": {
                 "code": "NOT_FOUND",
                 "message": f"No task found with request_id '{request_id}'",
+                "fix_hint": fix_hint,
+                "retryable": retryable,
             },
         })
 
