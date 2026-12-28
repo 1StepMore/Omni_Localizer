@@ -38,9 +38,18 @@ def check_auth(provided_secret: str | None) -> tuple[bool, str | None]:
 
 def auth_failure_response() -> dict:
     """Standard error response for AUTH_FAILED."""
+    from ol_mcp._errors import fix_hint_for
+
+    msg = "Authentication failed: shared_secret is missing or incorrect."
+    fix_hint, retryable = fix_hint_for("AUTH_FAILED")
     return {
         "success": False,
-        "error": {"code": "AUTH_FAILED", "message": "Authentication failed: shared_secret is missing or incorrect."},
+        "error": {
+            "code": "AUTH_FAILED",
+            "message": msg,
+            "fix_hint": fix_hint,
+            "retryable": retryable,
+        },
         "error_code": "AUTH_FAILED",
-        "message": "Authentication failed: shared_secret is missing or incorrect.",
+        "message": msg,
     }

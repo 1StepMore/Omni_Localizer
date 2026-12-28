@@ -76,9 +76,18 @@ def check_rate_limit() -> tuple[bool, str | None]:
 
 
 def rate_limit_failure_response() -> dict:
+    from ol_mcp._errors import fix_hint_for
+
+    msg = "Rate limit exceeded."
+    fix_hint, retryable = fix_hint_for("RATE_LIMITED")
     return {
         "success": False,
-        "error": {"code": "RATE_LIMITED", "message": "Rate limit exceeded."},
+        "error": {
+            "code": "RATE_LIMITED",
+            "message": msg,
+            "fix_hint": fix_hint,
+            "retryable": retryable,
+        },
         "error_code": "RATE_LIMITED",
-        "message": "Rate limit exceeded.",
+        "message": msg,
     }

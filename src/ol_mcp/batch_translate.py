@@ -111,7 +111,17 @@ async def batch_translate_texts(params: BatchTranslateInput) -> str:
                 return {"index": i, "success": True, "translated": repaired, "warnings": repair_warnings}
             except Exception as e:
                 _logger.warning("batch_translate_texts item %d failed: %s", i, e)
-                return {"index": i, "success": False, "translated": "", "warnings": [str(e)]}
+                from ol_mcp._errors import fix_hint_for
+
+                fix_hint, retryable = fix_hint_for("OL_BATCH_PARTIAL_FAILURE")
+                return {
+                    "index": i,
+                    "success": False,
+                    "translated": "",
+                    "warnings": [str(e)],
+                    "fix_hint": fix_hint,
+                    "retryable": retryable,
+                }
 
     tasks = [translate_one(i, text) for i, text in enumerate(params.texts)]
     processed = await asyncio.gather(*tasks)

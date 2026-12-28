@@ -189,6 +189,57 @@ def recovery_for(code: str) -> dict[str, str]:
     return {"strategy": rec.strategy, "hint": rec.hint}
 
 
+# ── OL#332: §1.6 fix_hint / retryable ────────────────────────────────
+# Static constants only (prompt-injection safety). Every error envelope
+# carries a non-empty fix_hint and a boolean retryable flag.
+
+FIX_HINTS: dict[str, str] = {
+    "OL_FILE_NOT_FOUND": "Check that the referenced file exists at the exact path, then re-issue.",
+    "FILE_NOT_FOUND": "Check that the file exists at that exact path, then re-issue.",
+    "OL_PERMISSION_DENIED": "Grant the server process read/write permission on the path, then re-issue.",
+    "OL_PATH_DENIED": "Set MCP_ALLOWED_DIRECTORIES to include the path, or use a path inside it.",
+    "OL_MCP_NOT_CONFIGURED": "Set MCP_ALLOWED_DIRECTORIES (or OL_MCP_ALLOWED_DIRS) and restart the server.",
+    "OL_INVALID_INPUT": "Fix the request input to match the tool's schema before retrying.",
+    "OL_MISSING_KEY": "Add the missing required field from the tool's input schema, then re-issue.",
+    "OL_TIMEOUT": "Retry the call, or raise the model timeout for large batches.",
+    "OL_NOT_IMPLEMENTED": "Do not retry; this code path is not implemented. File a feature request.",
+    "OL_INTERNAL_ERROR": "Inspect server logs for the traceback; retry once only if transient.",
+    "OL_UNKNOWN_TOOL": "Call one of the advertised OL tools and check the tool name spelling.",
+    "AUTH_FAILED": "Re-issue the call with the correct shared_secret matching MCP_SHARED_SECRET.",
+    "RATE_LIMITED": "Wait for the rate-limit window to reset, then retry with lower concurrency.",
+    "NOT_FOUND": "Verify the request_id from a prior translation call, or start a new translation.",
+    "OL_BATCH_PARTIAL_FAILURE": "Inspect the failed items in content.results and retry only those items.",
+}
+
+RETRYABLE: dict[str, bool] = {
+    "OL_FILE_NOT_FOUND": False,
+    "FILE_NOT_FOUND": False,
+    "OL_PERMISSION_DENIED": False,
+    "OL_PATH_DENIED": False,
+    "OL_MCP_NOT_CONFIGURED": False,
+    "OL_INVALID_INPUT": False,
+    "OL_MISSING_KEY": False,
+    "OL_TIMEOUT": True,
+    "OL_NOT_IMPLEMENTED": False,
+    "OL_INTERNAL_ERROR": True,
+    "OL_UNKNOWN_TOOL": False,
+    "AUTH_FAILED": False,
+    "RATE_LIMITED": True,
+    "NOT_FOUND": False,
+    "OL_BATCH_PARTIAL_FAILURE": True,
+}
+
+_FALLBACK_FIX_HINT = (
+    "Unknown error code; inspect server logs for the traceback and file a bug report."
+)
+
+
+def fix_hint_for(code: str) -> tuple[str, bool]:
+    """Return ``(fix_hint, retryable)`` for *code*, with a non-empty fallback."""
+    hint = FIX_HINTS.get(code) or _FALLBACK_FIX_HINT
+    return hint, bool(RETRYABLE.get(code, False))
+
+
 def _safe_user_message(exc: BaseException) -> str:
     """User-facing message: never includes file paths, exception class,
     or any internal detail. Generic per code class.
@@ -214,9 +265,15 @@ def _error_payload(exc: BaseException) -> dict[str, Any]:
     """Build the JSON-ready error payload for *exc* (code, message, recovery)."""
     code = _classify(exc)
     msg = _safe_user_message(exc)
+    fix_hint, retryable = fix_hint_for(code)
     return {
         "success": False,
-        "error": {"code": code, "message": msg},
+        "error": {
+            "code": code,
+            "message": msg,
+            "fix_hint": fix_hint,
+            "retryable": retryable,
+        },
         "error_code": code,
         "message": msg,
         "recovery": recovery_for(code),
