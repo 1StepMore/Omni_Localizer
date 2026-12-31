@@ -139,7 +139,7 @@ def ensure_litellm(namespace: dict[str, Any], ready: bool) -> bool:
         # (e.g. "openai/MiniMax-M2.7" stays uppercase so MiniMax API accepts it)
         litellm.disable_model_name_normalization = True
         from litellm import Router  # noqa: PLC0415
-    except ImportError as exc:
+    except (ImportError, ValueError) as exc:
         raise RuntimeError(
             'LLM engine requires the optional extra: '
             'pip install "omni-localizer[llm]"'

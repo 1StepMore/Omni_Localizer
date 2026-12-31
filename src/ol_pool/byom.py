@@ -19,6 +19,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -114,8 +115,13 @@ def get_engine() -> str:
 
 
 def litellm_available() -> bool:
-    """Return True when the optional ``litellm`` package is installed."""
-    return importlib.util.find_spec("litellm") is not None
+    """Return True when ``litellm`` is installed (or already loaded/stubbed)."""
+    if "litellm" in sys.modules:
+        return sys.modules["litellm"] is not None
+    try:
+        return importlib.util.find_spec("litellm") is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def is_agent_engine() -> bool:
