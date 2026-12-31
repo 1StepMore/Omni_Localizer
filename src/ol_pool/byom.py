@@ -1,21 +1,22 @@
 """BYOM agent engine for translation (issue #334, M9 WP5).
 
-``engine=llm`` (default) keeps the model-pool path untouched. With
-``engine=agent`` the harness writes the answers: every translation request is
+``engine=agent`` (default, issue #336) has the harness write the answers: every
+translation request is
 hashed into a stable ``req_id``, looked up in the answers JSONL, and if it is
 missing a material-pack line is appended to the plan JSONL and a
 :class:`ByomPendingError` is raised so the CLI can print ``pending=N`` and
-exit 4.
+exit 4. ``engine=llm`` selects the model-pool path (optional extra ``[llm]``).
 
 Env vars (CLI flags ``--engine`` / ``--plan`` / ``--answers`` win):
 
-- ``OL_LLM_ENGINE``  — ``llm`` (default) or ``agent``
+- ``OL_LLM_ENGINE``  — ``agent`` (default) or ``llm``
 - ``OL_LLM_PLAN``    — plan JSONL path (one JSON line per pending request)
 - ``OL_LLM_ANSWERS`` — answers JSONL path (``{req_id, text}`` lines)
 """
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import threading
@@ -32,6 +33,10 @@ ANSWERS_ENV = "OL_LLM_ANSWERS"
 
 AGENT = "agent"
 LLM = "llm"
+
+LLM_EXTRA_MESSAGE = (
+    'LLM engine requires the optional extra: pip install "omni-localizer[llm]"'
+)
 
 _TRANSLATION_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -91,7 +96,7 @@ def reset() -> None:
 def normalize_engine(value: str | None) -> str:
     raw = (value or "").strip().lower()
     if not raw:
-        return LLM
+        return AGENT
     if raw not in (LLM, AGENT):
         raise ValueError(
             f"Unknown engine {value!r}: expected '{LLM}' or '{AGENT}'"
@@ -103,9 +108,14 @@ def get_engine() -> str:
     if _configured_engine is not None:
         return _configured_engine
     try:
-        return normalize_engine(os.environ.get(ENGINE_ENV, LLM))
+        return normalize_engine(os.environ.get(ENGINE_ENV, AGENT))
     except ValueError:
-        return LLM
+        return AGENT
+
+
+def litellm_available() -> bool:
+    """Return True when the optional ``litellm`` package is installed."""
+    return importlib.util.find_spec("litellm") is not None
 
 
 def is_agent_engine() -> bool:

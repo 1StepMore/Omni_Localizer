@@ -33,6 +33,10 @@ for _k, _v in _DUMMY_API_KEYS.items():
 
 os.environ.setdefault("OMNI_RATE_LIMIT_RPM", "0")
 os.environ.setdefault("OMNI_TEST_FAKE_LLM", "1")
+# OL#336: the product default engine is now `agent`; existing pipeline tests
+# exercise the model-pool path, so pin `llm` for them (real default covered by
+# tests/test_byom_engine_334.py, whose fixture deletes this var).
+os.environ.setdefault("OL_LLM_ENGINE", "llm")
 
 # C3 fail-CLOSED: ol_mcp.security.get_default_validator() raises ValueError
 # when none of MCP_ALLOWED_DIRECTORIES / OL_MCP_ALLOWED_DIRS /

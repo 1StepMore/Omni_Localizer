@@ -57,7 +57,7 @@ Defined at `src/cli/translate_md.py`.
 | `--log-format console\|json` | `console` | Log output format (also `OMNI_LOG_FORMAT`). |
 | `--glossary-max-terms N` | `5` | Top-N terms to inject per trans-unit (1 ≤ N). |
 | `--fail-on-untranslated` | `false` | Exit `1` when any trans-unit came back untranslated (see below). |
-| `--engine llm\|agent` | `llm` | Translation engine. `agent` = BYOM: harness writes answers, product only validates (also `OL_LLM_ENGINE`). |
+| `--engine llm\|agent` | `agent` | Translation engine. `agent` = BYOM: harness writes answers, product only validates. `llm` = model pool (requires the optional extra `pip install "omni-localizer[llm]"`). Also `OL_LLM_ENGINE`. |
 | `--plan PATH` | `<output-dir>/ol_plan.jsonl` (agent) | BYOM plan JSONL: one line per pending request (also `OL_LLM_PLAN`). |
 | `--answers PATH` | none | BYOM answers JSONL: `{req_id, text}` lines consumed like model responses (also `OL_LLM_ANSWERS`). |
 
