@@ -31,3 +31,7 @@
 - `--no-frontmatter` — skip YAML frontmatter injection
 - `--no-restoration` — skip post-translate placeholder restoration (Level 3 LLM)
 - `--log-format console|json` — log output format
+- `--engine llm|agent` — translation engine (default `llm`; `agent` = BYOM plan/apply, also `OL_LLM_ENGINE`)
+- `--plan <path>` — BYOM plan JSONL written when answers are missing (`OL_LLM_PLAN`)
+- `--answers <path>` — BYOM answers JSONL (`{req_id, text}` lines, also `OL_LLM_ANSWERS`)
+- BYOM pending convention: missing answers print `pending=N` and exit `4`

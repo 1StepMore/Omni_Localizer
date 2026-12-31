@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from collections import OrderedDict
+from types import SimpleNamespace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -679,6 +680,21 @@ class ModelPool:
     _rate_limit_backoff: RateLimitBackoffConfig = RateLimitBackoffConfig()
 
     def __init__(self, config_path: str = "config/default.yaml"):
+        from ol_pool.byom import is_agent_engine
+        if is_agent_engine():
+            self._test_mode = False
+            self._agent_mode = True
+            self._router = None
+            self._fake_pool = None
+            self._cache_enabled = False
+            self._cache = _PromptCache(max_size=0, ttl_seconds=0.0)
+            self._rate_limit_hits = {}
+            self._rate_limit_backoff = RateLimitBackoffConfig()
+            self._usable_by_role = {}
+            self._dead_model_marks = {}
+            self._dead_model_marks_lock = threading.Lock()
+            self._breakers = {}
+            return
         # OL#223: materialize the lazy litellm bindings first — the
         # _test_mode check below reads the `Router` global, and LOAD_GLOBAL
         # does not route through module __getattr__, so the binding must
@@ -828,14 +844,16 @@ class ModelPool:
 
     @classmethod
     def get_instance(cls, config_path: str = "config/default.yaml") -> "ModelPool":
+        from ol_pool.byom import get_engine
         try:
             current_mtime = Path(config_path).stat().st_mtime
         except OSError:
             current_mtime = 0.0
-        entry = _pool_cache.get(config_path)
+        cache_key = f"{config_path}|{get_engine()}"
+        entry = _pool_cache.get(cache_key)
         if entry is None or entry[1] != current_mtime:
-            _pool_cache[config_path] = (cls(config_path), current_mtime)
-        return _pool_cache[config_path][0]
+            _pool_cache[cache_key] = (cls(config_path), current_mtime)
+        return _pool_cache[cache_key][0]
 
     async def _call_with_breaker(self, role: str, coro_func, *args, **kwargs):
         """Run coro_func through the circuit breaker for the given role.
@@ -1357,7 +1375,8 @@ class ModelPool:
         system_message_override: str | None = None,
         extra_instruction: str | None = None,
     ) -> str:
-        if self._test_mode:
+        from ol_pool.byom import is_agent_engine
+        if not is_agent_engine() and self._test_mode:
             return "placeholder"
         _logger.debug(f"Translation request: {len(text)} chars, {source_lang}→{target_lang}")
         _logger.debug("Model selected: translation")
@@ -1444,6 +1463,33 @@ class ModelPool:
             {"role": "system", "content": system_message},
             {"role": "user", "content": prompt},
         ]
+
+        if is_agent_engine():
+            from ol_pool.byom import resolve_translation
+            agent_text = resolve_translation(
+                text=text,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                messages=messages,
+                context=context,
+                glossary=glossary,
+                temperature=temperature,
+                extra_instruction=extra_instruction,
+                system_message_override=system_message_override,
+            )
+            response = SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop",
+                        message=SimpleNamespace(content=agent_text),
+                    )
+                ],
+                usage=None,
+            )
+            return self._process_translation_response(
+                response, text, source_lang, target_lang,
+                max_tokens=_ROLE_DEFAULT_MAX_TOKENS["translation"],
+            )
 
         cache_key = self._make_cache_key("translation", messages, temperature, source_lang=source_lang, target_lang=target_lang)
         if self._cache_enabled and temperature == 0.0:

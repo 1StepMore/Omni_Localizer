@@ -57,6 +57,9 @@ Defined at `src/cli/translate_md.py`.
 | `--log-format console\|json` | `console` | Log output format (also `OMNI_LOG_FORMAT`). |
 | `--glossary-max-terms N` | `5` | Top-N terms to inject per trans-unit (1 ≤ N). |
 | `--fail-on-untranslated` | `false` | Exit `1` when any trans-unit came back untranslated (see below). |
+| `--engine llm\|agent` | `llm` | Translation engine. `agent` = BYOM: harness writes answers, product only validates (also `OL_LLM_ENGINE`). |
+| `--plan PATH` | `<output-dir>/ol_plan.jsonl` (agent) | BYOM plan JSONL: one line per pending request (also `OL_LLM_PLAN`). |
+| `--answers PATH` | none | BYOM answers JSONL: `{req_id, text}` lines consumed like model responses (also `OL_LLM_ANSWERS`). |
 
 Exit codes (see `ExitCode` in `src/cli/_shared.py`):
 
@@ -64,7 +67,7 @@ Exit codes (see `ExitCode` in `src/cli/_shared.py`):
 - `1` — pipeline error (`PIPELINE_ERROR`: LLM call, repair failure, etc.)
 - `2` — usage error (`CLI_USAGE_ERROR`: bad args, missing file, missing `--output-dir`)
 - `3` — interrupted (`INTERRUPTED`: SIGINT / Ctrl+C)
-- `4` — quality gate blocked (`QUALITY_GATE_BLOCKED`)
+- `4` — quality gate blocked (`QUALITY_GATE_BLOCKED`); also BYOM `engine=agent` pending answers (`pending=N` printed)
 
 #### Untranslated units
 
@@ -132,7 +135,7 @@ Translate an XLIFF 1.2 file: each `<trans-unit>` is sent to the LLM, the result 
 ol translate-xliff <file.xlf> -o <output_dir> [flags]
 ```
 
-Flags mirror `translate-md` minus the MD-specific ones (no `--frontmatter`, no `--detect-language`; same `--glossary` / `--no-glossary` / `--no-restoration` / `--glossary-max-terms` / `--no-cache` / `--clear-cache` set).
+Flags mirror `translate-md` minus the MD-specific ones (no `--frontmatter`, no `--detect-language`; same `--glossary` / `--no-glossary` / `--no-restoration` / `--glossary-max-terms` / `--no-cache` / `--clear-cache` / `--engine` / `--plan` / `--answers` set).
 
 Example:
 

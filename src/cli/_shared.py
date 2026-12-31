@@ -194,12 +194,17 @@ def precheck_api_keys(config_path: str | None) -> None:
     hang followed by silent garbage output.
 
     Skipped when:
+      - ``OL_LLM_ENGINE=agent`` (BYOM: harness writes answers, no product key)
       - ``OMNI_TEST_FAKE_LLM=1`` (test seam — no real keys needed)
       - ``OMNI_RUN_REAL_LLM=1`` (explicit opt-in to network calls)
       - The config file cannot be located or read (in that case we
         let the existing code path emit a clearer error later)
       - The config references no ``${VAR}`` at all
     """
+    from ol_pool.byom import is_agent_engine
+
+    if is_agent_engine():
+        return
     if os.environ.get("OMNI_TEST_FAKE_LLM") == "1":
         return
     if os.environ.get("OMNI_RUN_REAL_LLM") == "1":

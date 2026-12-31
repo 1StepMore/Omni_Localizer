@@ -395,6 +395,9 @@ async def _translate_one_unit(
             )
             attempts = 1
     except Exception as translate_err:
+        from ol_pool.byom import ByomPendingError
+        if isinstance(translate_err, ByomPendingError):
+            raise
         # Defense in depth: fall back to OPP source so the chunk
         # process never dies.
         warning = (
@@ -475,6 +478,9 @@ async def _translate_one_unit(
                     extra_instruction=_SOURCE_COPY_RETRY_INSTRUCTION,
                 )
         except Exception as retry_err:
+            from ol_pool.byom import ByomPendingError
+            if isinstance(retry_err, ByomPendingError):
+                raise
             error_msg = f"{type(retry_err).__name__}: {str(retry_err)[:200]}"
             logger.warning(
                 f"Unit {unit.unit_id} source-copy retry raised "
@@ -612,6 +618,11 @@ async def _translate_units_concurrent(
     ]
     gather_results = await asyncio.gather(*tasks, return_exceptions=True)
 
+    from ol_pool.byom import ByomPendingError
+    for _pending in gather_results:
+        if isinstance(_pending, ByomPendingError):
+            raise _pending
+
     final: list[_UnitTranslationResult] = []
     for unit, result in zip(units, gather_results):
         if isinstance(result, BaseException):
@@ -661,7 +672,8 @@ async def _translate_md_async(
     # below must never disagree about which YAML is in play.
     resolved_config = resolve_config_path(config_path)
 
-    if os.environ.get("OMNI_TEST_FAKE_LLM") == "1":
+    from ol_pool.byom import is_agent_engine
+    if os.environ.get("OMNI_TEST_FAKE_LLM") == "1" and not is_agent_engine():
         # B1: Import from ol_pool.fake (not ol_pool.router) to avoid
         # triggering litellm's heavy import chain.
         from ol_pool.fake import _FakeModelPool  # noqa: PLC0415
@@ -1038,6 +1050,9 @@ async def _translate_md_by_paragraph(
 
                 return idx, repaired
             except Exception as e:
+                from ol_pool.byom import ByomPendingError
+                if isinstance(e, ByomPendingError):
+                    raise
                 logger.warning(f"Para {idx} translation failed: {str(e)[:80]}")
                 if _show_progress:
                     async with _para_lock:
@@ -1237,6 +1252,24 @@ def translate_md(
              "Pass --allow-untranslated to opt back into the legacy behavior "
              "(keep the degraded output, warn, exit 0 unless every unit failed).",
     ),
+    engine: str | None = typer.Option(
+        None, "--engine",
+        help="Translation engine: 'llm' (default, model pool) or 'agent' "
+             "(BYOM: harness writes answers via --plan/--answers). "
+             "Also via OL_LLM_ENGINE; the flag wins.",
+    ),
+    plan: str | None = typer.Option(
+        None, "--plan",
+        help="BYOM plan JSONL path (engine=agent): pending requests are "
+             "appended here. Also via OL_LLM_PLAN. Default when agent: "
+             "<output-dir>/ol_plan.jsonl.",
+    ),
+    answers: str | None = typer.Option(
+        None, "--answers",
+        help="BYOM answers JSONL path (engine=agent): lines of "
+             "{req_id, text} consumed like model responses. "
+             "Also via OL_LLM_ANSWERS.",
+    ),
 ) -> int:
     try:
         if log_format:
@@ -1260,6 +1293,19 @@ def translate_md(
     # Load .env to get ZHIPU_API_KEY etc. before the key preflight reads
     # the environment (mirrors translate_xliff.py's call before LLM work).
     _load_env_for_cli()
+    from ol_pool import byom
+    try:
+        _engine = byom.normalize_engine(
+            engine or os.environ.get(byom.ENGINE_ENV) or byom.LLM
+        )
+    except ValueError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=ExitCode.CLI_USAGE_ERROR)
+    _plan_path = plan or os.environ.get(byom.PLAN_ENV)
+    _answers_path = answers or os.environ.get(byom.ANSWERS_ENV)
+    if _engine == byom.AGENT and not _plan_path:
+        _plan_path = str(output_path / "ol_plan.jsonl")
+    byom.configure(_engine, _plan_path, _answers_path)
     precheck_api_keys(config)
 
     logger.info(f"Command: translate_md {input}")
@@ -1544,6 +1590,14 @@ def translate_md(
 
     except typer.Exit:
         raise
+    except byom.ByomPendingError as pending_err:
+        from ol_pool import byom as _byom
+        typer.echo(f"pending={_byom.pending_count()}")
+        logger.info(
+            f"translate_md: byom pending={_byom.pending_count()} "
+            f"plan={_byom.get_plan_path()}"
+        )
+        raise typer.Exit(code=ExitCode.QUALITY_GATE_BLOCKED)
     except Exception as e:
         if isinstance(e, (ValueError, FileNotFoundError)):
             hint_init_suggestion()
