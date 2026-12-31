@@ -9,7 +9,7 @@
 |---|---:|
 | AGENTS.md | 198 |
 | README.md | 599 |
-| docs/API.md | 448 |
+| docs/API.md | 451 |
 | docs/ARCHITECTURE.md | 391 |
 | docs/MCP-CONNECTION-TEMPLATE.md | 641 |
 | docs/TROUBLESHOOTING.md | 500 |
@@ -18,7 +18,7 @@
 | docs/adr/README.md | 18 |
 | docs/adr/TEMPLATE.md | 29 |
 | docs/dev/agent-era-doc-architecture.md | 300 |
-| docs/dev/cli-reference.md | 33 |
+| docs/dev/cli-reference.md | 37 |
 | docs/dev/credential-failures.md | 23 |
 | docs/dev/cross-audit-evidence.md | 32 |
 | docs/dev/gotchas.md | 101 |
