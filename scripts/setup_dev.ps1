@@ -49,7 +49,7 @@ if ($CheckOnly) { Write-Ok2 "CHECK-ONLY: Python $VersionRaw found (no uv); venv 
 if (-not (Test-Path '.venv')) { & $PythonExe -m venv .venv }
 $Vpy = if (Test-Path '.venv\Scripts\python.exe') { '.venv\Scripts\python.exe' } else { '.venv\bin\python' }
 & $Vpy -m pip install --upgrade pip | Out-Null
-& $Vpy -m pip install -e .
+& $Vpy -m pip install -e ".[llm]"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Info "Self-check:"
 & $Vpy -c "import ol_md; from importlib.metadata import version; print('OK: ol_md', version('omni-localizer'), 'importable')"

@@ -46,7 +46,7 @@ fi
 [ -d .venv ] || "$PY" -m venv .venv
 if [ -f .venv/bin/python ]; then VPY=.venv/bin/python; else VPY=.venv/Scripts/python.exe; fi
 "$VPY" -m pip install --upgrade pip >/dev/null
-"$VPY" -m pip install -e .
+"$VPY" -m pip install -e ".[llm]"
 echo "[INFO] Self-check:"
 "$VPY" -c "import ol_md; from importlib.metadata import version; print('OK: ol_md', version('omni-localizer'), 'importable')"
 echo "[OK] Omni_Localizer ready. CLI smoke: OMNI_TEST_FAKE_LLM=1 .venv/bin/ol translate-md <md> -s en -t zh -o <dir>"

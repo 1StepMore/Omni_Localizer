@@ -124,20 +124,26 @@ def ensure_litellm(namespace: dict[str, Any], ready: bool) -> bool:
     if os.environ.get("OMNI_TEST_FAKE_LLM") == "1":
         bind_stub_names(namespace)
         return True
-    import litellm  # noqa: PLC0415
-    from litellm.exceptions import (  # noqa: PLC0415
-        APIConnectionError,
-        AuthenticationError,
-        InternalServerError,
-        RateLimitError,
-        ServiceUnavailableError,
-        Timeout,
-    )
-    from litellm.types.router import RouterRateLimitError  # noqa: PLC0415
-    # Must be set before Router init — prevents litellm from lowercasing model names
-    # (e.g. "openai/MiniMax-M2.7" stays uppercase so MiniMax API accepts it)
-    litellm.disable_model_name_normalization = True
-    from litellm import Router  # noqa: PLC0415
+    try:
+        import litellm  # noqa: PLC0415
+        from litellm.exceptions import (  # noqa: PLC0415
+            APIConnectionError,
+            AuthenticationError,
+            InternalServerError,
+            RateLimitError,
+            ServiceUnavailableError,
+            Timeout,
+        )
+        from litellm.types.router import RouterRateLimitError  # noqa: PLC0415
+        # Must be set before Router init — prevents litellm from lowercasing model names
+        # (e.g. "openai/MiniMax-M2.7" stays uppercase so MiniMax API accepts it)
+        litellm.disable_model_name_normalization = True
+        from litellm import Router  # noqa: PLC0415
+    except (ImportError, ValueError) as exc:
+        raise RuntimeError(
+            'LLM engine requires the optional extra: '
+            'pip install "omni-localizer[llm]"'
+        ) from exc
     namespace.update({
         "litellm": litellm,
         "APIConnectionError": APIConnectionError,

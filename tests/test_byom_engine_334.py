@@ -70,9 +70,23 @@ def _write_answers(plan_path: Path, answers_path: Path, mapping: dict[str, str])
     answers_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def test_default_engine_is_llm():
-    assert byom.get_engine() == byom.LLM
-    assert not byom.is_agent_engine()
+def test_default_engine_is_agent():
+    assert byom.get_engine() == byom.AGENT
+    assert byom.is_agent_engine()
+
+
+def test_llm_engine_without_extra_shows_install_hint(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setattr(byom, "litellm_available", lambda: False)
+    result = runner.invoke(
+        app,
+        [
+            "translate-md", str(_md(tmp_path)), "-o", str(tmp_path / "out"),
+            "--engine", "llm", "--no-restoration", "--no-cache",
+        ],
+    )
+    assert result.exit_code == 2, result.output
+    assert "LLM engine requires the optional extra" in result.output
+    assert "omni-localizer[llm]" in result.output
 
 
 def test_env_var_switches_engine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

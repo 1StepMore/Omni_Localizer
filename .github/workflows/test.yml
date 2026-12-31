@@ -84,7 +84,7 @@ jobs:
       - name: Install pip
         run: python -m pip install --upgrade pip
       - name: Install all deps
-        run: python -m pip install -e ".[ml,mcp,dev]"
+        run: python -m pip install -e ".[ml,mcp,dev,llm]"
 
       # Config-template gate (OL#195): config/local.example.yaml is the only
       # on-repo copy of the model pool (local.yaml is gitignored), so it must
@@ -198,7 +198,7 @@ jobs:
         run: |
           rm -rf Omni_Localizer
           cp -r ../ol-src Omni_Localizer
-          uv pip install --python .venv/bin/python -e "./Omni_Localizer[mcp]"
+          uv pip install --python .venv/bin/python -e "./Omni_Localizer[mcp,llm]"
           uv pip install --python .venv/bin/python yake
 
       - name: Run OL validation scenarios (tier 1, hermetic)
@@ -222,6 +222,6 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install this repo (editable)
-        run: python -m pip install -e ".[mcp]"
+        run: python -m pip install -e ".[mcp,llm]"
       - name: "Blocking: doc-inventory + governance consistency (C1–C7)"
         run: python scripts/doc_inventory.py --check

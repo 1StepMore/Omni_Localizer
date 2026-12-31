@@ -580,9 +580,9 @@ def translate_xliff(
     ),
     engine: str | None = typer.Option(
         None, "--engine",
-        help="Translation engine: 'llm' (default, model pool) or 'agent' "
-             "(BYOM: harness writes answers via --plan/--answers). "
-             "Also via OL_LLM_ENGINE; the flag wins.",
+        help="Translation engine: 'agent' (default, BYOM: harness writes "
+             "answers via --plan/--answers) or 'llm' (model pool; requires "
+             "the [llm] extra). Also via OL_LLM_ENGINE; the flag wins.",
     ),
     plan: str | None = typer.Option(
         None, "--plan",
@@ -619,7 +619,7 @@ def translate_xliff(
     from ol_pool import byom
     try:
         _engine = byom.normalize_engine(
-            engine or os.environ.get(byom.ENGINE_ENV) or byom.LLM
+            engine or os.environ.get(byom.ENGINE_ENV) or byom.AGENT
         )
     except ValueError as exc:
         typer.echo(f"Error: {exc}", err=True)
@@ -629,6 +629,9 @@ def translate_xliff(
     if _engine == byom.AGENT and not _plan_path:
         _plan_path = str(output_path / "ol_plan.jsonl")
     byom.configure(_engine, _plan_path, _answers_path)
+    if _engine == byom.LLM and not byom.litellm_available():
+        typer.echo(f"Error: {byom.LLM_EXTRA_MESSAGE}", err=True)
+        raise typer.Exit(code=ExitCode.CLI_USAGE_ERROR)
     precheck_api_keys(config)
 
     logger.info(f"Command: translate_xliff {input}")
