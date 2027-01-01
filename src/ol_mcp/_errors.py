@@ -170,6 +170,7 @@ DECLARED_ERROR_CODES: frozenset[str] = (
         "AUTH_FAILED",
         "RATE_LIMITED",
         FILE_NOT_FOUND,
+        "OL_USAGE_ERROR",
     }
 )
 
@@ -209,6 +210,7 @@ FIX_HINTS: dict[str, str] = {
     "RATE_LIMITED": "Wait for the rate-limit window to reset, then retry with lower concurrency.",
     "NOT_FOUND": "Verify the request_id from a prior translation call, or start a new translation.",
     "OL_BATCH_PARTIAL_FAILURE": "Inspect the failed items in content.results and retry only those items.",
+    "OL_USAGE_ERROR": "Fix the CLI invocation; run 'ol --help' to list commands.",
 }
 
 RETRYABLE: dict[str, bool] = {
@@ -227,6 +229,7 @@ RETRYABLE: dict[str, bool] = {
     "RATE_LIMITED": True,
     "NOT_FOUND": False,
     "OL_BATCH_PARTIAL_FAILURE": True,
+    "OL_USAGE_ERROR": False,
 }
 
 _FALLBACK_FIX_HINT = (

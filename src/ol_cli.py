@@ -5,6 +5,12 @@ import re as _re
 import sys
 
 import typer
+from typer.core import TyperGroup
+
+try:
+    from typer._click.exceptions import UsageError as _TyperUsageError
+except ImportError:  # older typer uses click directly
+    from click.exceptions import UsageError as _TyperUsageError
 
 from importlib.metadata import version as _pkg_version
 from ol_logging.core import get_logger, init_logger
@@ -36,6 +42,29 @@ def _sigint_handler(signum, frame):
     typer.echo("\nReceived Ctrl+C - finishing in-flight files, no new starts...")
 
 
+# Stable error code for CLI usage errors (mirrors FIX_HINTS/RETRYABLE in
+# ol_mcp/_errors.py; kept local so `ol` startup does not import the MCP stack).
+OL_USAGE_ERROR = "OL_USAGE_ERROR"
+
+
+class _OLTyperGroup(TyperGroup):
+    """TyperGroup that adds a machine-readable error code + fix hint to
+    unknown subcommands (click's default prints only usage text)."""
+
+    def resolve_command(self, ctx, args):
+        try:
+            return super().resolve_command(ctx, args)
+        except _TyperUsageError as exc:
+            command_name = args[0] if args else ""
+            message = (
+                f"{exc.message}\n"
+                f"error_code: {OL_USAGE_ERROR}\n"
+                f"fix_hint: unknown command '{command_name}'; "
+                f"run 'ol --help' to list commands"
+            )
+            raise type(exc)(message, ctx=ctx) from exc
+
+
 app = typer.Typer(
     name="ol",
     help="Omni-Localizer: AI-native localization pipeline with automated quality control.",
@@ -43,6 +72,7 @@ app = typer.Typer(
     # Bare `ol` must not look like a successful no-op: print help and exit 2
     # (same shape as `orf` / `autoinfo`), so agents notice nothing ran.
     no_args_is_help=True,
+    cls=_OLTyperGroup,
 )
 
 
