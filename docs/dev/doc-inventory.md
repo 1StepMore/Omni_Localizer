@@ -7,7 +7,7 @@
 
 | Document | Lines |
 |---|---:|
-| AGENTS.md | 198 |
+| AGENTS.md | 200 |
 | README.md | 599 |
 | docs/API.md | 451 |
 | docs/ARCHITECTURE.md | 391 |
