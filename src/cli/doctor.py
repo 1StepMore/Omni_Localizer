@@ -182,10 +182,19 @@ def doctor(
 
     # 5. every configured role has >=1 usable model (all its ${VAR} refs
     # resolve) — the router's real fail-closed rule, not "every var set".
+    # Under engine=agent (BYOM, the default) the harness writes the answers
+    # and no product key is needed (OL#341), so this check is n/a.
     starved_refs: list[str] = []
+    agent_engine = False
     if results["load_config_succeeds"]:
-        starved_refs = _missing_env_refs(raw_config)
-        results["env_vars_resolve"] = not starved_refs
+        from ol_pool.byom import is_agent_engine
+
+        agent_engine = is_agent_engine()
+        if agent_engine:
+            results["env_vars_resolve"] = True
+        else:
+            starved_refs = _missing_env_refs(raw_config)
+            results["env_vars_resolve"] = not starved_refs
 
     ok = all(results.values())
 
@@ -200,7 +209,10 @@ def doctor(
         ))
     else:
         for name, key in zip(_CHECK_NAMES, _JSON_KEYS):
-            typer.echo(f"[{'PASS' if results[key] else 'FAIL'}] {name}")
+            suffix = ""
+            if key == "env_vars_resolve" and agent_engine:
+                suffix = " — n/a (agent engine — no key needed)"
+            typer.echo(f"[{'PASS' if results[key] else 'FAIL'}] {name}{suffix}")
         if unresolved:
             # The FAIL line alone says "something did not resolve" and leaves
             # the reader to dig the names out of the warning stream.  Say what
