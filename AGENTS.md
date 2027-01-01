@@ -102,10 +102,12 @@ Full tables: [`docs/dev/llm-pool.md`](docs/dev/llm-pool.md).
 - **`MCP_ALLOWED_DIRECTORIES` (or `OL_MCP_ALLOWED_DIRS`) is REQUIRED and
   fail-CLOSED** for `ol-mcp` — unset ⇒ `OL_MCP_NOT_CONFIGURED`, the
   server refuses to serve. Recovery = set the env var, never loosen the request.
+- **Default engine is `agent` (BYOM) — no product key needed**; the key
+  checks below apply only when `--engine llm` (`OL_LLM_ENGINE=llm`).
 - **BYOK gate is OR, not AND**: the CLI pre-check passes when at least
   one referenced provider key is set (`ZHIPU_API_KEY`).
 - **Model ladder when NO key resolves (OL#227 — do not skip steps, never
-  hardcode a vendor)**: ① use the harness's own default model first;
+  hardcode a vendor; only under `engine=llm`)**: ① use the harness's own default model first;
   ② reuse an existing OpenAI-compatible endpoint (read-only) — set
   `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_MODEL`, all three (partial triple
   = skipped, suite#448; the shipped pool carries the lowest-priority
