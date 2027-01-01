@@ -17,6 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **OL#334 — BYOM `engine=agent` plan/apply for translation** (`src/ol_pool/byom.py`, `src/cli/translate_md.py`, `src/cli/translate_xliff.py`): translation requests are hashed into a stable `req_id`, answered from a JSONL answers file (`{req_id,text}` lines), and missing ones are appended to a plan JSONL; the CLI prints `pending=N` and exits `4` until the harness fills the answers, then exits `0`. Selectable via `--engine` / `--plan` / `--answers` or `OL_LLM_ENGINE` / `OL_LLM_PLAN` / `OL_LLM_ANSWERS`.
+
+### Changed
+
+- **OL#336 — `engine=agent` is now the default; `litellm` moved to the optional `[llm]` extra** (`pyproject.toml`, `src/ol_pool/byom.py`): a fresh install needs zero product keys; `--engine llm` (or `OL_LLM_ENGINE=llm`) selects the legacy model-pool path and requires `pip install -e ".[llm]"` plus your own provider key.
+- **OL#341 — `ol doctor` marks `env vars resolve` as `n/a (agent engine — no key needed)` under the default agent engine** (`src/cli/doctor.py`).
+
 ## [0.7.2] — 2026-12-11
 
 ### Added

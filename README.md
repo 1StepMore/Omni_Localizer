@@ -6,7 +6,7 @@ AI-native localization pipeline that translates documents through intelligent LL
 
 ## What It Does
 
-- **Translate documents** (Markdown, XLIFF) using LLM APIs
+- **Translate documents** (Markdown, XLIFF) through a pluggable engine — default `engine=agent` (BYOM, no product key) or `--engine llm` (your own model pool)
 - **Automatic failover** — switches to backup model if primary fails
 - **Quality preservation** — shields code blocks, links, images during translation
 - **Configurable post-translation quality gates** — 8 gates: inline tags, terminology, length ratio, locale, source copy, script fragments, protocol artifacts, invented tokens (the terms audit is a separate `verify-terms` tool, not a pipeline gate)
@@ -122,6 +122,23 @@ through `LLMPoolConfig` with ≥2 tiers per role
 
 ```bash
 python -m ol_cli translate-md your_document.md -c config/default.yaml -s en -t zh -o output/
+```
+
+## 两种引擎 (Two Engines)
+
+Choose the translation engine with `--engine` or `OL_LLM_ENGINE`:
+
+- **Default — `engine=agent` (BYOM, bring your own model):** needs **0 product keys** and no `[llm]` extra. The harness does the model calls. `ol translate-md … --engine agent` writes each unanswered request to the plan JSONL (`--plan` or `OL_LLM_PLAN`), looks up `{req_id,text}` answers in the answers JSONL (`--answers` or `OL_LLM_ANSWERS`), prints `pending=N` and exits with code `4`. The harness answers the plan, then you re-run the same command — answers are picked up and the run exits `0`. Under this engine `ol doctor` reports the env-vars check as `n/a (agent engine — no key needed)`.
+- **Optional — `--engine llm` (or `OL_LLM_ENGINE=llm`):** the legacy model-pool path. Requires `pip install -e ".[llm]"` plus your own provider key (see BYOK below).
+
+```bash
+# Default: engine=agent (BYOM)
+OL_LLM_PLAN=/tmp/plan.jsonl OL_LLM_ANSWERS=/tmp/answers.jsonl \
+  ol translate-md doc.md -s en -t zh -o out/
+# exit 4 + pending=N → harness fills answers → re-run → rc 0
+
+# Optional: own model pool
+ol translate-md doc.md --engine llm -s en -t zh -o out/
 ```
 
 ## Configuration
