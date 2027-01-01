@@ -257,6 +257,46 @@ def test_doctor_pass_default_config_with_one_provider_key(monkeypatch):
     assert "[FAIL]" not in result.output
 
 
+def test_doctor_agent_engine_passes_without_any_key(monkeypatch):
+    """#341: default engine=agent needs no product key → env check is n/a PASS."""
+    import ol_config.loader as loader_mod
+    import ol_pool.byom as byom
+
+    monkeypatch.setattr(loader_mod, "_load_env_file", lambda: None)
+    monkeypatch.setattr(byom, "_configured_engine", None)
+    monkeypatch.setenv("OL_LLM_ENGINE", "agent")
+    _unset_all_pool_env(monkeypatch, DEFAULT_CONFIG)
+
+    result = runner.invoke(app, ["doctor", "--config", str(DEFAULT_CONFIG)], env=ENV)
+    assert result.exit_code == ExitCode.SUCCESS, result.output
+    assert "[PASS] env vars resolve" in result.output
+    assert "n/a (agent engine" in result.output
+    assert "[FAIL]" not in result.output
+    assert "fix: export" not in result.output
+
+    jresult, payload = _doctor_json(DEFAULT_CONFIG)
+    assert jresult.exit_code == ExitCode.SUCCESS
+    assert payload["ok"] is True
+    assert payload["checks"]["env_vars_resolve"] is True
+    assert payload["unresolved_env"] == []
+
+
+def test_doctor_llm_engine_still_fails_without_any_key(monkeypatch):
+    """#341: engine=llm keeps the original FAIL + export hint."""
+    import ol_config.loader as loader_mod
+    import ol_pool.byom as byom
+
+    monkeypatch.setattr(loader_mod, "_load_env_file", lambda: None)
+    monkeypatch.setattr(byom, "_configured_engine", None)
+    monkeypatch.setenv("OL_LLM_ENGINE", "llm")
+    _unset_all_pool_env(monkeypatch, DEFAULT_CONFIG)
+
+    result = runner.invoke(app, ["doctor", "--config", str(DEFAULT_CONFIG)], env=ENV)
+    assert result.exit_code == ExitCode.PIPELINE_ERROR, result.output
+    assert "[FAIL] env vars resolve" in result.output
+    assert "fix: export" in result.output
+
+
 def test_doctor_env_check_judges_raw_yaml_not_loaded_config(monkeypatch):
     """#243: the env check must read the raw ${VAR} literals.
 
