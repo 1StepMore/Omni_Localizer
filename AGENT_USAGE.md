@@ -239,7 +239,7 @@ python -m ol_cli translate-md input.md -c config/default.yaml -s en -t zh -o out
 ```
 
 2. Common fixes:
-   - Missing API key → Set `ZHIPU_API_KEY`; zero keys fails closed, with a message distinguishing "nothing configured" from "configured but not matching this pool"
+   - Missing API key → Set `ZHIPU_API_KEY`; zero keys fails closed, with a message distinguishing "nothing configured" from "configured but not matching this pool" (only under `engine=llm` / `--engine llm`; the default `agent` engine needs no product key)
    - Invalid config → Check `config/default.yaml` exists
    - File not found → Verify input path
    - Rate limit → Wait and retry

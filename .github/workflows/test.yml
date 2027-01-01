@@ -102,13 +102,17 @@ jobs:
 
       # OL#206: the one agent-facing machine contract, judged by exit code.
       # CI is keyless by design (the dummies above are job-local env, not
-      # real credentials): with -e ".[ml,mcp,dev]" installed, venv must be
-      # green and the ladder must deterministically report the single
-      # blocker blocked:no-llm-key -> exit 2. Any other exit code means the
-      # CI environment drifted — fail the job.
+      # real credentials). Since #339 the default engine is `agent` (BYOM,
+      # no product key) -> agent_ready must report ok -> exit 0. The legacy
+      # `llm` path pinned via OL_LLM_ENGINE=llm must still deterministically
+      # report the single blocker blocked:no-llm-key -> exit 2. Any other
+      # exit code means the CI environment drifted — fail the job.
       - name: agent-ready contract entry (exit-code judged)
         run: |
           python scripts/agent_ready.py --compact \
+            && code=0 || code=$?
+          test "$code" -eq 0
+          OL_LLM_ENGINE=llm python scripts/agent_ready.py --compact \
             && code=0 || code=$?
           test "$code" -eq 2
 

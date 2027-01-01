@@ -18,6 +18,11 @@ schema、probe 形状、退出码语义逐字段一致，只是探测对象换�
     2. 本机 OpenAI 兼容端点/凭据（OPENAI_BASE_URL/API_KEY/MODEL）
        + OL config 里 ``api_key: ${VAR}`` 声明的环境变量（presence-only）
     3. 都不行 ⇒ blocked:no-llm-key + remedy，由屏幕前的人决定给什么。
+
+引擎感知（OL#339）：先解析 ``ol_pool.byom.get_engine()``（env
+``OL_LLM_ENGINE`` → 默认 ``agent``）。``engine == agent`` 时不需要产品
+key（harness 写答案），llm 检查直接 ok；``engine == llm`` 时才走上面的
+三级阶梯。
 """
 from __future__ import annotations
 
@@ -36,6 +41,15 @@ SCHEMA = "agent-ready/v1"
 
 HARNESS_LLM_ENV = ("OMNI_AGENT_LLM_BASE_URL", "OMNI_AGENT_LLM_API_KEY", "OMNI_AGENT_LLM_MODEL")
 OPENAI_COMPAT_ENV = ("OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL")
+
+ENGINE_ENV = "OL_LLM_ENGINE"
+AGENT_ENGINE = "agent"
+LLM_ENGINE = "llm"
+
+AGENT_NEXT_ACTION = (
+    "engine=agent (BYOM): run translation with --plan / OL_LLM_PLAN, "
+    "let the harness fill answers, then apply with --answers / OL_LLM_ANSWERS"
+)
 
 # OL 的 agent 面两半：CLI（ol_cli/ol_config/ol_pool）+ MCP（ol_mcp）。
 # 解释器探活 = 能全部 import（fail-closed：缺一件 ⇒ 后面全是假红/假绿）。
@@ -90,8 +104,42 @@ def probe_suite_config(env: dict) -> dict:
             "detail": f"present: {sorted(hit)}" if hit else f"declared: {names}"}
 
 
-def llm_check(env: dict) -> dict:
-    """Run the ladder in order; first hit wins, ask-human is the last resort."""
+def resolve_engine(env: dict) -> str:
+    """Resolve the active engine (``OL_LLM_ENGINE`` → default ``agent``).
+
+    Delegates to :func:`ol_pool.byom.get_engine` / ``normalize_engine`` when
+    importable (single source of truth); falls back to the same env-only rule
+    when the script runs under an interpreter without OL on its path.
+    """
+    raw = env.get(ENGINE_ENV)
+    try:
+        from ol_pool import byom
+    except ImportError:
+        byom = None
+    if byom is not None:
+        if env is os.environ:
+            try:
+                return byom.get_engine()
+            except Exception:  # pragma: no cover — defensive
+                pass
+        try:
+            return byom.normalize_engine(raw)
+        except ValueError:
+            return AGENT_ENGINE
+    value = (raw or "").strip().lower()
+    return value if value in (AGENT_ENGINE, LLM_ENGINE) else AGENT_ENGINE
+
+
+def llm_check(env: dict, engine: str | None = None) -> dict:
+    """Engine-aware LLM check: agent engine needs no product key (OL#339)."""
+    engine = resolve_engine(env) if engine is None else engine
+    if engine == AGENT_ENGINE:
+        return {"id": "llm", "status": "ok", "code": "ok",
+                "detail": "agent engine (BYOM) — harness writes, "
+                          "no product key needed",
+                "ladder": [], "remedy": ""}
+
+    # engine == llm: run the ladder in order; first hit wins, ask-human last.
     ladder = [probe_harness_llm(env), probe_openai_compatible(env), probe_suite_config(env)]
     hit = next((e for e in ladder if e["result"] == "ok"), None)
     if hit is not None:
@@ -176,8 +224,10 @@ def build_report(env: dict | None = None,
     there is no deps check; the exit-3 contract slot stays reserved.
     """
     env = os.environ if env is None else env
+    engine = resolve_engine(env)
 
-    checks: list[dict] = [llm_check(env), interpreter_check(run_probe=interpreter_probe)]
+    checks: list[dict] = [llm_check(env, engine=engine),
+                          interpreter_check(run_probe=interpreter_probe)]
 
     blocked = {c["id"]: c["code"] for c in checks if c["status"] == "blocked"}
     codes = set(blocked.values())
@@ -185,7 +235,7 @@ def build_report(env: dict | None = None,
     if not blocked:
         exit_code = 0
         status = "ok"
-        next_action = "none"
+        next_action = AGENT_NEXT_ACTION if engine == AGENT_ENGINE else "none"
     elif codes == {"blocked:no-llm-key"}:
         exit_code = 2
         status = "blocked"
@@ -201,6 +251,7 @@ def build_report(env: dict | None = None,
 
     report = {
         "schema": SCHEMA,
+        "engine": engine,
         "ok": not blocked,
         "status": status,
         "checks": checks,
